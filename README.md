@@ -107,3 +107,111 @@ para documentos. Esos recursos deben provisionarse en el servidor antes de inici
 ## Limites que el equipo de despliegue debe conocer
 
 La rama de produccion queda configurada en el mismo flujo, pero su habilitacion requiere credenciales/certificado institucionales, series autorizadas y validacion contable de afectaciones. Este repositorio no realiza esas aprobaciones por si solo. El correo todavía se captura en `MAIL_DIRECTORY` y los documentos se guardan en disco local; antes de escalar horizontalmente deben conectarse SMTP y almacenamiento compartido. No se ha realizado un envio a SUNAT produccion desde esta entrega.
+
+## Emisor fiscal configurado por ambiente
+
+Configure SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION juntos en el archivo de entorno seleccionado. Los valores deben coincidir con emisor del contrato de Boletos; una diferencia bloquea la preparacion del XML sin reemplazar datos. Un XML ya preparado de otro RUC tambien se bloquea antes del envio. Los tres campos vacios conservan el comportamiento anterior durante la transicion.
+
+En el mismo archivo configure SUNAT_URL, SUNAT_USERNAME (RUC mas usuario SOL secundario), SUNAT_PASSWORD, SUNAT_CERTIFICATE_PATH y SUNAT_PRIVATE_KEY_PATH (archivos PEM), SUNAT_SERIE_FACTURA, SUNAT_SERIE_BOLETA y SUNAT_CODIGO_LOCAL. El correlativo sigue en la base de datos; no se reinicia cambiando la serie ni el emisor. PDF_ISSUER_NAME y PDF_ISSUER_ADDRESS solo controlan el encabezado PDF y deben mantenerse coherentes con el emisor fiscal.
+
+El perfil local alterno se selecciona desde backend-comprobantes con COMPROBANTES_ENV_FILE=.local/edm/.env en el entorno del proceso. emisor.json no se carga ni se necesita para ejecutar. Cada empresa debe usar una base o esquema y numeracion separados. Cambiar el archivo requiere reiniciar Node; en Compose hay que recrear el contenedor. No requiere recompilar el codigo. Las variables del proceso tienen prioridad sobre el archivo.
+
+## Procedimiento de implementacion institucional para TI
+
+### 1. Separar ambientes y empresas
+
+La prueba alterna usa PGlite persistente en `.local/edm/data`, esquema `comprobantes_edm`,
+puerto 4015, documentos separados, correo capturado y workers detenidos. Se inicializo una
+instancia vacia con `sql/001_esquema.sql`, cambiando solo el esquema y omitiendo la eliminacion
+de la tabla historica `sesiones`. Se verificaron las seis tablas y la secuencia con
+`verifyDatabaseSchema`; no se consumieron correlativos ni se enviaron comprobantes.
+
+TI no debe copiar esa base, sus documentos, certificados, credenciales ni su numeracion para
+SERNANP. La prueba local no acredita funcionamiento del despliegue PostgreSQL ni habilitacion
+tributaria de SERNANP. `emisor.json` es auxiliar y no se carga durante la ejecucion.
+
+### 2. Provisionar PostgreSQL y verificar numeracion
+
+El DBA debe crear una base o esquema exclusivo de Comprobantes institucional. Configure
+`DB_DRIVER=postgres`, `DATABASE_URL`, `DB_SCHEMA` y los parametros de conexion en
+`.env.production`. El script `sql/001_esquema.sql` utiliza el esquema `comprobantes` de forma
+explicita: si se elige otro, el DBA debe adaptar CREATE SCHEMA y SET search_path antes de ejecutarlo.
+Cambiar solo DB_SCHEMA no modifica el destino del script SQL.
+
+El script contiene migraciones, un DROP de la antigua tabla de sesiones y ajuste de secuencia.
+Debe revisarse y respaldarse la instalacion existente antes de aplicarlo. No ejecutarlo como
+un mecanismo para reiniciar la numeracion de una serie en uso.
+
+Para consultar la secuencia sin consumir un numero (adaptar el esquema si corresponde):
+
+```sql
+SELECT last_value, is_called FROM comprobantes.sunat_numero_seq;
+```
+
+En una instalacion nueva, `last_value=1` e `is_called=false` indican que el primer numero sera 1.
+Si `is_called=true`, la secuencia ya fue utilizada. No usar nextval como diagnostico: consume un
+numero. El sistema dispone de una secuencia por esquema, no de un contador independiente por
+RUC y serie; no compartirla entre empresas. Para una serie existente, coordinar con Contabilidad
+los numeros emitidos, pendientes y reservados en todos los sistemas antes de habilitar envios.
+
+### 3. Completar el archivo de entorno institucional
+
+Usar `.env.example` como inventario de variables; no copiar el archivo operativo de otra empresa.
+Completar al menos estos grupos, ademas de puertos, tiempos, concurrencia y almacenamiento:
+
+| Grupo                  | Variables                                                           |
+| ---------------------- | ------------------------------------------------------------------- |
+| Identidad fiscal       | SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL, SUNAT_EMISOR_DIRECCION |
+| Destino fiscal         | SUNAT_URL                                                           |
+| Autenticacion          | SUNAT_USERNAME, SUNAT_PASSWORD                                      |
+| Firma                  | SUNAT_CERTIFICATE_PATH, SUNAT_PRIVATE_KEY_PATH                      |
+| Numeracion/local       | SUNAT_SERIE_FACTURA, SUNAT_SERIE_BOLETA, SUNAT_CODIGO_LOCAL         |
+| Acceso API/panel       | INTEGRATION_API_KEY, ADMIN_USERNAME, ADMIN_PASSWORD                 |
+| Integracion de retorno | BOLETOS_CALLBACK_URL, BOLETOS_CALLBACK_KEY                          |
+| Presentacion           | PDF_ISSUER_NAME, PDF_ISSUER_ADDRESS                                 |
+
+SUNAT_USERNAME contiene RUC seguido del usuario SOL secundario, sin espacios; SUNAT_PASSWORD
+es la clave de ese usuario. Confirmar los permisos de envio en SOL. Provisionar el certificado
+institucional y su clave privada en PEM, verificar correspondencia, vigencia, registro en SOL y
+situacion de revocacion. La importacion del P12 al almacen de Windows no configura el backend.
+El cargador actual lee una clave PEM sin contrasena: restringir su acceso al proceso de servicio.
+No guardar material privado ni contrasenas en Git. En Docker, montar archivos y persistencia;
+las rutas del entorno deben corresponder al interior del contenedor.
+
+Contabilidad confirma afectacion tributaria y disponibilidad de la serie y local. No inferir
+exoneracion o inafectacion por tratarse de una entidad estatal. No reutilizar series o correlativos
+sin coordinacion con el sistema de facturacion existente.
+
+### 4. Coordinar el contrato con Boletos
+
+En el backend de Boletos, COMPROBANTES_EMISOR_RUC, COMPROBANTES_EMISOR_RAZON_SOCIAL y
+COMPROBANTES_EMISOR_DIRECCION deben coincidir con SUNAT_EMISOR_* de Comprobantes, incluyendo
+razon social y direccion. Las afectaciones deben provenir del contrato validado. Configurar la URL
+alcanzable de Comprobantes y las claves compartidas segun INTEGRACION_BOLETOS.md.
+La configuracion no transforma una compra de un emisor en una venta de otro.
+
+### 5. Validar y habilitar de forma controlada
+
+Mantener WORKERS_ENABLED=false durante la preparacion. Verificar configuracion, pruebas y firma
+local. `npm run sunat:diagnostico:prod` solo consulta el WSDL del archivo `.env.production`;
+no autentica al emisor ni acredita aceptacion fiscal. Revisar respuesta de `/api/health` y proxy
+publicado para confirmar el backend y ambiente seleccionados. No usar la compra historica de otra
+empresa como prueba.
+
+Iniciar con `npm run start:prod`, o desplegar con
+`docker compose --env-file .env.production up -d --build`. Confirmar previamente que el esquema
+no sea atendido por otro worker. Habilitar procesamiento solo al preparar una operacion real y
+controlada del emisor institucional. Las boletas individuales estan bloqueadas en produccion;
+falta implementar el Resumen Diario.
+
+El cierre satisfactorio requiere estado PROCESADO, estadoFiscal ACEPTADO, documentos DISPONIBLES
+y respuestaSunat con ambiente production y codigo 0, revisando tambien observaciones y CDR.
+Conservar la evidencia de SOAP/CDR. Ante un resultado incierto, conciliar antes de reenviar.
+Las comprobaciones locales no sustituyen la validacion de la firma de la CDR recibida.
+
+Cambios del archivo requieren reinicio de Node o recreacion del contenedor, sin recompilar.
+Revisar variables del servicio: tienen prioridad sobre el archivo y pueden conservar datos antiguos.
+Cambiar de empresa exige ademas provisionar su certificado, coordinar Boletos y mantener separada
+la base y numeracion; cambiar solo el RUC no completa la implementacion.
+
+En perfiles productivos solo de facturas puede dejar SUNAT_SERIE_BOLETA vacio: el envio de boletas permanece bloqueado. Beta sigue requiriendo ambas series. Una serie de boleta informada se valida incluso en produccion.

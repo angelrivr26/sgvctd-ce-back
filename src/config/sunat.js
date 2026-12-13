@@ -19,7 +19,21 @@ export function parseSunatConfig(env = {}) {
   const endpoint = required(env.SUNAT_URL, 'SUNAT_URL');
   const endpointUrl = new URL(endpoint);
   if (endpointUrl.protocol !== 'https:') throw new Error('SUNAT_URL debe usar HTTPS.');
+  const issuerFields = ['SUNAT_EMISOR_RUC', 'SUNAT_EMISOR_RAZON_SOCIAL', 'SUNAT_EMISOR_DIRECCION'];
+  const hasIssuer = issuerFields.some((name) => env[name]?.trim());
+  const issuer = hasIssuer
+    ? {
+        ruc: required(env.SUNAT_EMISOR_RUC, 'SUNAT_EMISOR_RUC'),
+        razonSocial: required(env.SUNAT_EMISOR_RAZON_SOCIAL, 'SUNAT_EMISOR_RAZON_SOCIAL'),
+        direccion: required(env.SUNAT_EMISOR_DIRECCION, 'SUNAT_EMISOR_DIRECCION'),
+      }
+    : null;
+  if (issuer && !/^\d{11}$/.test(issuer.ruc))
+    throw new Error('SUNAT_EMISOR_RUC debe contener once digitos.');
+  if (issuer && (issuer.razonSocial.length > 200 || issuer.direccion.length > 250))
+    throw new Error('Los datos SUNAT_EMISOR exceden la longitud del contrato.');
   const config = {
+    issuer: issuer ? Object.freeze(issuer) : null,
     // Se conserva como dato interno porque beta tiene certificado y RUC de prueba propios.
     // El despliegue lo determina con la URL configurada, sin otra variable de entorno.
     environment: endpointUrl.hostname === 'e-beta.sunat.gob.pe' ? 'beta' : 'production',
@@ -31,14 +45,18 @@ export function parseSunatConfig(env = {}) {
     privateKeyPath: env.SUNAT_PRIVATE_KEY_PATH ? resolve(env.SUNAT_PRIVATE_KEY_PATH) : '',
     certificateDirectory: resolve(env.SUNAT_CERTIFICATE_DIRECTORY || '.local/sunat/certificados'),
     invoiceSeries: required(env.SUNAT_SERIE_FACTURA, 'SUNAT_SERIE_FACTURA'),
-    receiptSeries: required(env.SUNAT_SERIE_BOLETA, 'SUNAT_SERIE_BOLETA'),
+    // Produccion bloquea boletas: un perfil exclusivo de facturas no necesita su serie.
+    receiptSeries:
+      endpointUrl.hostname === 'e-beta.sunat.gob.pe'
+        ? required(env.SUNAT_SERIE_BOLETA, 'SUNAT_SERIE_BOLETA')
+        : env.SUNAT_SERIE_BOLETA?.trim() || '',
     localCode: required(env.SUNAT_CODIGO_LOCAL, 'SUNAT_CODIGO_LOCAL'),
     undefinedTax: env.SUNAT_AFECTACION_POR_DEFINIR || '',
   };
 
   if (!/^F[A-Z0-9]{3}$/.test(config.invoiceSeries))
     throw new Error('SUNAT_SERIE_FACTURA debe iniciar con F y contener cuatro caracteres.');
-  if (!/^B[A-Z0-9]{3}$/.test(config.receiptSeries))
+  if (config.receiptSeries && !/^B[A-Z0-9]{3}$/.test(config.receiptSeries))
     throw new Error('SUNAT_SERIE_BOLETA debe iniciar con B y contener cuatro caracteres.');
   if (!/^\d{4}$/.test(config.localCode))
     throw new Error('SUNAT_CODIGO_LOCAL debe contener cuatro digitos.');

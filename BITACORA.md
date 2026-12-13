@@ -838,3 +838,64 @@ Cada cambio en `backend-comprobantes/` o `frontend-comprobantes/` debe actualiza
 - **Motivo:** SUNAT beta devolvio `3030`; la regla vigente busca el codigo en `PartyLegalEntity`, mientras la guia historica lo mostraba dentro de `PartyTaxScheme`.
 - **Validacion:** la prueba de contrato verifica la ruta completa vigente, los atributos SUNAT y el valor configurado `0000`; pruebas y comprobaciones del proyecto aprobadas.
 - **Limitaciones:** `0000` representa el domicilio fiscal o un lugar de venta no determinado. En produccion debe configurarse el codigo de cuatro digitos declarado para el establecimiento real cuando corresponda.
+
+# Ejecucion local de Comprobantes (2026-12-11)
+
+- **Alcance:** frontend local usa /api/v1 y proxy /api/** hacia 127.0.0.1:4005 sin duplicar rutas. El entorno operativo local usa loopback, origen localhost:4205 y workers detenidos.
+- **Motivo:** ejecutar el panel local conservando Boletos en desarrollo y SUNAT beta, sin consumir trabajos de una base compartida durante la revision.
+- **Validacion:** se ejecutan pruebas de backend, comprobacion estatica, compilacion frontend y arranque local; resultados informados junto con la entrega.
+- **Limitaciones:** Boletos remoto necesita una direccion alcanzable para enviar compras al backend local; localhost del servidor remoto no identifica esta PC. No se habilita emision productiva, no se cambia la afectacion fiscal ni se presume una tasa autorizada. La activacion de workers requiere verificar aislamiento de la base y coordinacion con el despliegue.
+
+- **Resultados:** 26 pruebas aprobadas; npm run check aprobado (56 archivos); npm run build frontend aprobado. Frontend iniciado en localhost:4205. Backend no inicia por timeout de conexion PostgreSQL; requiere conectividad a la base configurada antes de completar el circuito. No se enviaron comprobantes a SUNAT.
+
+# Atributos de catalogos SUNAT observados en beta (2026-12-11)
+
+- **Alcance:** normaliza listName de tipo de documento, precio y afectacion; schemeName de identidad; y schemeName, schemeAgencyName y schemeURI de TaxScheme segun el Anexo VII de la RS 114-2019/SUNAT. Retira el schemeID UN/ECE del identificador del tributo. Fuente: https://www.sunat.gob.pe/legislacion/superin/2019/anexoVII-114-2019.pdf.
+- **Motivo:** resolver las nueve observaciones beta 4252, 4255 y 4256 mediante la correccion del generador compartido.
+- **Validacion:** regresion de factura y boleta con afectaciones EXONERADO, INAFECTO y GRAVADO; verifica atributos, importes, referencias e inmutabilidad del contrato. Se ejecutan npm test y npm run check.
+- **Limitaciones:** solo afecta nuevos XML. No modifica documentos historicos, entorno SUNAT, impuestos ni flujo asincrono. Falta confirmar con una nueva compra beta que estas observaciones desaparezcan; no garantiza ausencia de otras observaciones. La descarga del XSL vigente fue denegada con HTTP 403; se verificaron los valores contra el anexo oficial accesible.
+
+- **Resultado de validacion:** 27 pruebas aprobadas, incluida regresion de los seis escenarios fiscales; npm run check aprobado y git diff --check sin errores. La prueba nueva se encuentra en tests/contrato.test.js, carpeta actualmente excluida por .gitignore del proyecto.
+
+# Preparacion de perfil fiscal alterno aislado (2026-12-12)
+
+- **Alcance:** se prepara un perfil operativo incompleto bajo .local, excluido de Git, con puerto 4015, esquema dedicado comprobantes_edm, directorios separados, captura de correo, callbacks sin destino y workers detenidos. El emisor se prepara como entrada del contrato, sin reemplazar snapshots recibidos de Boletos.
+- **Motivo:** permitir validar una empresa alterna manteniendo separados los datos y numeracion institucionales.
+- **Validacion:** git check-ignore confirma exclusion de los archivos locales. No se modifican codigo de emision, credenciales actuales ni configuracion de Boletos. No se realizan envios ni cambios de base de datos.
+- **Limitaciones:** faltan usuario SOL secundario, certificado y clave privada, direccion fiscal, serie y correlativo, conexion y creacion del esquema por DBA, credenciales de API/panel, afectacion tributaria y operacion real a documentar. La prueba con otro emisor no acredita habilitacion tributaria del emisor institucional.
+
+- **Seguimiento del perfil alterno (2026-12-12):** se incorpora domicilio fiscal al perfil local y se comprueba existencia del PKCS#12 indicado por el usuario, sin abrirlo, exportar claves ni copiar contrasenas. Se documenta una serie candidata sin habilitarla; quedan pendientes verificar disponibilidad y correlativo, usuario secundario y acceso local al certificado. No se realizan envios.
+
+# Emisor fiscal configurable en entorno (2026-12-12)
+
+- **Alcance:** SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION se cargan y validan juntos. La generacion exige coincidencia con el contrato; el envio de un XML preparado comprueba el RUC configurado. Se agregan campos a la plantilla y archivos operativos existentes sin copiar credenciales. El perfil local alterno incorpora los datos publicos proporcionados y deja de depender del JSON auxiliar.
+- **Motivo:** permitir provisionar los datos por ambiente sin recompilar y evitar sustituciones de emisor entre entidades.
+- **Validacion:** pruebas de configuracion completa, incompleta, RUC invalido, coincidencia y discrepancia de cada campo; suite de negocio y npm run check.
+- **Limitaciones:** los tres campos vacios mantienen compatibilidad. No cambia correlativos ni crea esquemas. Boletos debe enviar el mismo emisor. Certificados y credenciales requieren provision local; no se realizan envios SUNAT. Cambios requieren reinicio o recreacion del contenedor.
+
+- **Certificado del perfil alterno (2026-12-12):** se verifican localmente correspondencia certificado/clave privada y firma SHA-256 con Node crypto; ambas correctas. Se configuran rutas PEM en el perfil local excluido de Git y se confirma exclusion de ambos archivos. No se expone la clave ni se realizan llamadas a SUNAT. No acredita revocacion, registro del certificado ni autenticacion productiva.
+
+# Base local aislada para perfil alterno (2026-12-12)
+
+- **Alcance:** se crea una instancia persistente PGlite en .local/edm/data con esquema comprobantes_edm usando el SQL existente, adaptando solo el nombre del esquema y omitiendo el DROP historico. Se configura DB_DRIVER=pglite y tiempos de conexion en el perfil local; no se usa PostgreSQL institucional.
+- **Motivo:** permitir la prueba local sin instalar servicios ni mezclar compras, documentos o numeracion con otra empresa.
+- **Validacion:** verifyDatabaseSchema aprobado; cero compras; secuencia sunat_numero_seq con last_value=1 e is_called=false. No se consume un numero ni se contacta SUNAT.
+- **Limitaciones:** la serie fiscal sigue pendiente y los workers permanecen detenidos. PGlite no valida el despliegue PostgreSQL ni concurrencia entre servidores. La base y los perfiles locales estan excluidos de Git.
+
+# Guia operativa para TI institucional (2026-12-12)
+
+- **Alcance:** README incorpora procedimiento de provision de PostgreSQL, esquema SQL explicito, consulta de secuencia sin consumir numeros, configuracion fiscal, certificados, coordinacion con Boletos y criterios de cierre por CDR.
+- **Motivo:** convertir el registro de pruebas locales en instrucciones reproducibles para TI, sin trasladar datos ni numeracion de otra empresa.
+- **Validacion:** revision contra schema.js, database.js, sunat.model.js, sql/001_esquema.sql, variables del cargador y comandos package.json. No se cambia codigo ni se requiere una nueva ejecucion de pruebas de negocio por este cambio documental.
+- **Limitaciones:** despliegue PostgreSQL, habilitacion institucional y aceptacion SUNAT productiva siguen pendientes. La guia explicita las migraciones del SQL y la secuencia compartida por esquema.
+
+- **Preparacion de acceso local alterno (2026-12-12):** se generan clave de integracion y credenciales del panel solo cuando estaban vacias en el perfil local, sin mostrarlas ni modificar las credenciales SUNAT. Se prepara un proxy local separado hacia 4015 para seleccionar desde Angular sin cambiar el destino del perfil habitual. Los workers permanecen detenidos. Serie de factura, serie de boleta requerida por el cargador y establecimiento siguen pendientes; no se inicia la API ni se envian comprobantes.
+
+- **Serie del perfil alterno (2026-12-12):** el usuario confirma disponibilidad y uso exclusivo de F901; se configura solo SUNAT_SERIE_FACTURA del perfil local. Establecimiento pendiente de consulta. No se consume correlativo ni se habilitan workers.
+
+- **Establecimiento del perfil alterno (2026-12-12):** a indicacion del usuario se configura SUNAT_CODIGO_LOCAL=0001 del anexo administrativo informado. Se conserva F901 y workers detenidos. El cargador aun exige serie de boleta aunque su envio productivo esta bloqueado; pendiente resolver ese requisito antes del arranque de un perfil solo de facturas. No se envia ni se crea una factura.
+
+- **Perfil productivo solo de facturas:** SUNAT_SERIE_BOLETA puede quedar vacio en produccion; beta conserva el requisito y toda serie informada debe ser valida. No se cambia el bloqueo de envio de boletas. Se agregan pruebas de configuracion de ambos ambientes. Se verifican suite y check antes de informar arranque disponible.
+
+- **Validacion del arranque alterno:** 29 pruebas aprobadas. Se adapta check.js para distinguir la serie opcional productiva de beta. API iniciada en loopback 4015 con workers deshabilitados y endpoint health verificado. Se completa SMTP_PORT tecnico para que MAIL_MODE=capture no falle por un campo numerico vacio. No se autentica ante SUNAT ni se emiten documentos.
+

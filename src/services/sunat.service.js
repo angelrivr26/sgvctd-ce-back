@@ -361,6 +361,11 @@ export function createSunatProvider(
   }
 
   async function sendPreparedRequest(row, id) {
+    if (config.issuer && row.solicitud.ruc !== config.issuer.ruc)
+      throw new ProviderError('El RUC del XML preparado no coincide con SUNAT_EMISOR_RUC.', {
+        uncertain: false,
+        retryable: false,
+      });
     // FASE 2/6, orquestacion del POST.
     // LLAMADO POR: solicitarEmision().
     // HACE: conecta el transporte con el diario. Si otro proceso ya envia, espera. Si el POST falla despues de iniciar, no lo repite.

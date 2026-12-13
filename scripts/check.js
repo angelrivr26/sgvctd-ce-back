@@ -66,6 +66,10 @@ for (const endpoint of [
     'SUNAT_CODIGO_LOCAL',
   ]) {
     for (const value of [undefined, '', '   ']) {
+      if (name === 'SUNAT_SERIE_BOLETA' && config.environment === 'production') {
+        assert.equal(parseSunatConfig({ ...env, [name]: value }).receiptSeries, '');
+        continue;
+      }
       assert.throws(() => parseSunatConfig({ ...env, [name]: value }), {
         message: `Falta ${name}.`,
       });
