@@ -1,13 +1,18 @@
+import { withApplicationRows } from './application-rows.js';
 import { applicationNow, addMilliseconds, addSeconds } from '../utils/time.js';
 
 export function createSunatModel(database) {
+  database = withApplicationRows(database, { sunat: true });
   const get = async (id) =>
-    (await database.query('SELECT * FROM sunat_envios WHERE comprobante_id=$1', [id]))[0] ?? null;
+    (await database.query('SELECT * FROM t_sunat_envio WHERE "PK_comprobante"=$1', [id]))[0] ??
+    null;
   return {
     get,
     async nextNumber() {
       return String(
-        (await database.query("SELECT nextval('sunat_numero_seq') AS numero"))[0].numero,
+        (
+          await database.query('SELECT nextval(\'t_sunat_envio_int_numero_seq\') AS "int_numero"')
+        )[0].numero,
       );
     },
     async prepare(id, request) {
@@ -17,9 +22,9 @@ export function createSunatModel(database) {
       // CONTINUA EN: sunat.service.js -> sendPreparedRequest().
       const now = applicationNow();
       await database.query(
-        `INSERT INTO sunat_envios(comprobante_id,ambiente,serie,numero,solicitud,creado_en)
+        `INSERT INTO t_sunat_envio("PK_comprobante","var_ambiente","var_serie","int_numero","jsn_solicitud","tsp_fec_creacion")
          VALUES($1,$2,$3,$4,$5::jsonb,$6)
-         ON CONFLICT(comprobante_id) DO NOTHING RETURNING comprobante_id`,
+         ON CONFLICT("PK_comprobante") DO NOTHING RETURNING "PK_comprobante"`,
         [id, request.ambiente, request.serie, request.numero, JSON.stringify(request), now],
       );
       return get(id);
@@ -35,26 +40,26 @@ export function createSunatModel(database) {
         // Una fila de control inactiva creada con el reloj historico de BD se normaliza
         // una sola vez; no modifica comprobantes ni diarios fiscales anteriores.
         await tx.query(
-          `UPDATE sunat_control SET disponible_desde=$1
-           WHERE id=1 AND operacion_id IS NULL AND disponible_desde>$2 RETURNING id`,
+          `UPDATE t_sunat_control SET "tsp_fec_disponible_desde"=$1
+           WHERE "PK_sunat_control"=1 AND "var_operacion_id" IS NULL AND "tsp_fec_disponible_desde">$2 RETURNING "PK_sunat_control"`,
           [now, addSeconds(now, 600)],
         );
         const gate = await tx.query(
-          `UPDATE sunat_control SET operacion_id=$1,
-           disponible_desde=$2
-           WHERE id=1 AND disponible_desde<=$3 RETURNING id`,
+          `UPDATE t_sunat_control SET "var_operacion_id"=$1,
+           "tsp_fec_disponible_desde"=$2
+           WHERE "PK_sunat_control"=1 AND "tsp_fec_disponible_desde"<=$3 RETURNING "PK_sunat_control"`,
           [id, availableAt, now],
         );
         if (!gate.length) return false;
         const started = await tx.query(
-          `UPDATE sunat_envios SET estado='ENVIO_INICIADO',zip_base64=$2
-           WHERE comprobante_id=$1 AND estado='PREPARADO' RETURNING comprobante_id`,
+          `UPDATE t_sunat_envio SET "var_estado"='ENVIO_INICIADO',"var_zip_base64"=$2
+           WHERE "PK_comprobante"=$1 AND "var_estado"='PREPARADO' RETURNING "PK_comprobante"`,
           [id, zip.toString('base64')],
         );
         if (!started.length)
           await tx.query(
-            `UPDATE sunat_control SET disponible_desde=$2,operacion_id=NULL
-             WHERE id=1 AND operacion_id=$1 RETURNING id`,
+            `UPDATE t_sunat_control SET "tsp_fec_disponible_desde"=$2,"var_operacion_id"=NULL
+             WHERE "PK_sunat_control"=1 AND "var_operacion_id"=$1 RETURNING "PK_sunat_control"`,
             [id, now],
           );
         return started.length === 1;
@@ -67,15 +72,15 @@ export function createSunatModel(database) {
       // CONTINUA EN: parseSunatResponse() dentro del mismo send().
       await database.transaction(async (tx) => {
         const saved = await tx.query(
-          `UPDATE sunat_envios SET estado='RESPONDIDO',respuesta_soap=$2,
-           http_status=$3,fecha_respuesta=$4 WHERE comprobante_id=$1 AND estado='ENVIO_INICIADO'
-           RETURNING comprobante_id`,
+          `UPDATE t_sunat_envio SET "var_estado"='RESPONDIDO',"var_respuesta_soap"=$2,
+           "int_http_status"=$3,"tsp_fec_respuesta"=$4 WHERE "PK_comprobante"=$1 AND "var_estado"='ENVIO_INICIADO'
+           RETURNING "PK_comprobante"`,
           [id, text, httpStatus, date],
         );
         if (!saved.length) throw new Error('No se pudo persistir la respuesta SUNAT.');
         await tx.query(
-          `UPDATE sunat_control SET disponible_desde=$2,operacion_id=NULL
-           WHERE id=1 AND operacion_id=$1 RETURNING id`,
+          `UPDATE t_sunat_control SET "tsp_fec_disponible_desde"=$2,"var_operacion_id"=NULL
+           WHERE "PK_sunat_control"=1 AND "var_operacion_id"=$1 RETURNING "PK_sunat_control"`,
           [id, addSeconds(date, 5)],
         );
       });
@@ -86,8 +91,8 @@ export function createSunatModel(database) {
       // HACE: anota el error de transporte y deja la fila en ENVIO_INICIADO.
       // CONTINUA EN: consultarResultado(), que se niega a reenviar esa operacion.
       await database.query(
-        `UPDATE sunat_envios SET error_transporte=$2
-         WHERE comprobante_id=$1 AND estado='ENVIO_INICIADO' RETURNING comprobante_id`,
+        `UPDATE t_sunat_envio SET "var_error_transporte"=$2
+         WHERE "PK_comprobante"=$1 AND "var_estado"='ENVIO_INICIADO' RETURNING "PK_comprobante"`,
         [
           id,
           String(code)
@@ -98,9 +103,9 @@ export function createSunatModel(database) {
     },
     async retryAfterSoapFault(id) {
       await database.query(
-        `UPDATE sunat_envios SET estado='PREPARADO',respuesta_soap=NULL,http_status=NULL,
-         fecha_respuesta=NULL,error_transporte=NULL
-         WHERE comprobante_id=$1 AND estado='RESPONDIDO' RETURNING comprobante_id`,
+        `UPDATE t_sunat_envio SET "var_estado"='PREPARADO',"var_respuesta_soap"=NULL,"int_http_status"=NULL,
+         "tsp_fec_respuesta"=NULL,"var_error_transporte"=NULL
+         WHERE "PK_comprobante"=$1 AND "var_estado"='RESPONDIDO' RETURNING "PK_comprobante"`,
         [id],
       );
     },

@@ -899,3 +899,52 @@ Cada cambio en `backend-comprobantes/` o `frontend-comprobantes/` debe actualiza
 
 - **Validacion del arranque alterno:** 29 pruebas aprobadas. Se adapta check.js para distinguir la serie opcional productiva de beta. API iniciada en loopback 4015 con workers deshabilitados y endpoint health verificado. Se completa SMTP_PORT tecnico para que MAIL_MODE=capture no falle por un campo numerico vacio. No se autentica ante SUNAT ni se emiten documentos.
 
+## 2026-12-13 — Nomenclatura de esquema SERNANP
+
+- Alcance y motivo: renombrar las seis tablas y sus columnas a t_ singular, PK_/FK_, var_, int_, jsn_ y tsp_fec_, siguiendo los modelos existentes de Boletos.
+- Implementacion: SQL 001 para instalaciones nuevas y 002 transaccional/repetible para instalaciones existentes; verificacion de tablas al iniciar y mapeo explicito de resultados SQL al contrato anterior de los modelos.
+- Conservacion: mismos tipos UUID/BIGINT/JSONB/TEXT/timestamptz, datos, restricciones, indices, secuencias, permisos, reservas y estados. Sin cambios en servicios, controladores, contratos HTTP ni frontend; sin modificaciones a Boletos.
+- Validacion: pruebas existentes del circuito, idempotencia y recuperacion; pruebas adicionales con datos en las seis tablas, restricciones por OID, continuacion del correlativo, filtros, reservas/entregas, segunda ejecucion y rollback ante estructuras mezcladas. Resultado: npm test aprobado (31 pruebas); npm run check aprobado (58 archivos, configuracion SUNAT y entornos).
+- Limitaciones: probado en PGlite temporal; no se ha ejecutado sobre BD operativa ni contactado SUNAT. El DBA debe respaldar, detener API/workers y ejecutar 002 antes de desplegar; adaptar el esquema si DB_SCHEMA difiere de comprobantes. Se conservan nombres anteriores de indices y restricciones para evitar cambios ajenos a tablas/campos.
+
+## 2026-12-13 ? Nombres de secuencias tabla_campo_seq
+
+- Alcance y motivo: completar nomenclatura de las dos secuencias de Comprobantes: t_sunat_envio_int_numero_seq y t_auditoria_PK_auditoria_seq. No hay una tercera secuencia en este esquema.
+- Cambio: instalador 001, migracion 002 con renombre de la secuencia fiscal e identificacion de la secuencia real de auditoria mediante pg_get_serial_sequence; modelo SUNAT, verificador y README actualizados. Se conserva la identidad y todos los valores, limites, incrementos y dependencias; sin cambios de flujos.
+- Validacion: pruebas de instalacion nueva, migracion repetida, continuidad de ambos correlativos y rollback por conflicto; npm test y npm run check.
+- Limitaciones: validacion local en PGlite; no se ejecuta sobre BD operativa. El fixture historico conserva los nombres antiguos intencionalmente.
+
+- Resultado final: npm test aprobado (33 pruebas); npm run check aprobado (58 archivos). Instalacion nueva y migracion conservan los dos correlativos, con rollback ante conflicto.
+
+## 2026-12-13 ? Revision de usos de secuencias en codigo
+
+- Alcance y motivo: completar la revision de referencias en backend/frontend y la validacion de nomenclatura al arrancar.
+- Hallazgos: sunat.model.js.nextNumber usa t_sunat_envio_int_numero_seq; sunat.service.js consume el numero mediante el modelo. Auditoria usa IDENTITY desde los inserts de comprobantes y entregas, sin nextval manual. Nombres anteriores solo en migracion, fixture/pruebas historicas y entradas anteriores de bitacora.
+- Cambio: verifyDatabaseSchema valida las dos secuencias; prueba de deteccion de cada nombre antiguo y verificacion de que el arranque no consume valores. Sin cambios a flujos, HTTP, Boletos o frontend.
+- Validacion: npm test y npm run check; busqueda de referencias SQL y secuencias. Limitacion: pruebas locales en memoria, sin modificar BD operativa.
+
+## 2026-12-13 ? Adecuacion documental de nomenclatura
+
+- Alcance: modelo de BD, analisis/desarrollo, contratos web y arquitectura. Tablas y campos segun SQL 001/002; dos secuencias; migracion sin reinicio de correlativos.
+- El consolidado del 05/11 conserva su codigo historico con advertencia y enlaces a fuentes vigentes. Los contratos HTTP y campos de integracion en Boletos no se renombraron. Sin cambios funcionales ni de BD operativa.
+- Validacion: contraste de diccionario con CREATE TABLE y revision de referencias/documentacion; sin pruebas de ejecucion por tratarse de cambios documentales.
+
+- Resultado documental: seis tablas y 58 campos/tipos coinciden con SQL 001; dos secuencias vigentes y migracion sin reajuste.
+
+# Prevalidacion de configuracion y firma antes de prueba productiva (2026-12-15)
+
+- **Alcance:** nuevo comando sunat:prevalidar verifica localmente emisor, formato de usuario, certificado y clave; opcionalmente contrato y firma XML en memoria. No importa transporte ni base, no emite ni consume correlativos.
+- **Motivo:** facilitar la preparacion y transferencia a TI sin sustituir datos entre emisores ni exponer material privado.
+- **Validacion:** ejecutado con el perfil local; certificado y configuracion correctos. Se revisa compatibilidad del esquema por separado y se ejecutan npm test y npm run check.
+- **Limitaciones:** envio productivo pendiente de datos de operacion real. La prevalidacion no verifica permisos SOL, registro/revocacion ni reglas XSD/SUNAT. Se conservan cambios previos del usuario relativos a nomenclatura de base.
+
+- **Resultado de inspeccion local:** el perfil alterno conserva el esquema anterior; faltan las tablas y secuencias con nomenclatura t_ que ahora requiere la aplicacion. No se aplico migracion ni se alteraron datos; debe respaldarse y adaptar sql/002_nomenclatura_sernanp.sql a comprobantes_edm antes de retomar el circuito. El usuario solicita recorrer Boletos con la empresa alterna; se mantiene detenido el envio productivo porque el contrato de compra institucional no constituye una venta del emisor alterno.
+
+
+# Perfil de conexion local Boletos y empresa alterna (2026-12-15)
+
+- **Alcance:** perfil local boletos.env, excluido de Git, con emisor fiscal coincidente, destino loopback 4015 y callback loopback 3010 con claves compartidas. No se modifica el .env habitual de Boletos. Se eliminan los valores de conexion a la base habitual del perfil nuevo para exigir una base local exclusiva; integracion y workers permanecen detenidos. Modos locales de pago configurados sin habilitar QR.
+- **Motivo:** preparar recepcion local sin mezclar compras ni activar una emision productiva bajo un emisor diferente del vendedor.
+- **Validacion:** revision de claves, coincidencia del emisor y URL versionada contra los clientes HTTP existentes. No se inicia Boletos, no se paga ni se envia a SUNAT.
+- **Limitaciones:** falta base PostgreSQL local de Boletos, esquema y afectacion. El perfil Comprobantes requiere migracion de nomenclatura. No se valida una compra productiva ni se garantiza que los proveedores de pago esten disponibles.
+

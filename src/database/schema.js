@@ -32,15 +32,15 @@ export const quoteSchema = (schema) => `"${schema}"`;
 /** El DBA administra el esquema; la aplicacion solo comprueba que este completo. */
 export async function verifyDatabaseSchema(database) {
   const requiredTables = [
-    'auditoria',
-    'comprobantes',
-    'documentos',
-    'entregas',
-    'sunat_control',
-    'sunat_envios',
+    't_auditoria',
+    't_comprobante',
+    't_documento',
+    't_entrega',
+    't_sunat_control',
+    't_sunat_envio',
   ];
   // information_schema oculta objetos cuando el usuario no tiene privilegios
-  // sobre ellos. El catálogo permite verificar la estructura que creó el DBA.
+  // sobre ellos. El catalogo permite verificar la estructura que creo el DBA.
   const tables = await database.query(
     `SELECT relation.relname AS table_name
      FROM pg_catalog.pg_class AS relation
@@ -58,11 +58,13 @@ export async function verifyDatabaseSchema(database) {
      JOIN pg_catalog.pg_namespace AS namespace
        ON namespace.oid = relation.relnamespace
      WHERE namespace.nspname = $1
-       AND relation.relkind = 'S'
-       AND relation.relname = 'sunat_numero_seq'`,
+       AND relation.relkind = 'S'`,
     [database.schema],
   );
-  if (!sequences.length) missing.push('sunat_numero_seq');
+  const existingSequences = new Set(sequences.map((row) => row.sequence_name));
+  for (const name of ['t_sunat_envio_int_numero_seq', 't_auditoria_PK_auditoria_seq']) {
+    if (!existingSequences.has(name)) missing.push(name);
+  }
   if (missing.length) {
     const [connection] = await database.query(
       `SELECT current_database() AS database_name,
@@ -72,7 +74,7 @@ export async function verifyDatabaseSchema(database) {
     throw new Error(
       `Esquema ${database.schema} incompleto en base ${connection.database_name} ` +
         `(usuario ${connection.database_user}, esquema activo ${connection.active_schema || 'ninguno'}). ` +
-        `Ejecutar sql/001_esquema.sql. Faltan: ${missing.join(', ')}.`,
+        `Instalacion nueva: sql/001_esquema.sql; base existente: sql/002_nomenclatura_sernanp.sql. Faltan: ${missing.join(', ')}.`,
     );
   }
 }

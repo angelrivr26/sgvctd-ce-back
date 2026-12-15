@@ -74,23 +74,23 @@ rutas separadas bajo `/api/v1/integraciones/boletos`.
 - `estadoDocumentos`: evoluciona de forma independiente entre `NO_HABILITADOS`, `PENDIENTES`,
   `GENERANDO`, `DISPONIBLES` y `ERROR`.
 
-Antes de enviar se consulta `sunat_envios`. Si un POST comenzo y no quedo una respuesta persistida,
+Antes de enviar se consulta `t_sunat_envio`. Si un POST comenzo y no quedo una respuesta persistida,
 el sistema no reenvia a ciegas. Si la CDR ya existe pero falla el PDF, el siguiente intento recupera
 los documentos sin repetir la llamada a SUNAT.
 
 ## Base de datos y almacenamiento
 
-El DBA administra PostgreSQL mediante `sql/001_esquema.sql`. La aplicacion no crea tablas al
+El DBA instala PostgreSQL mediante `sql/001_esquema.sql` para bases nuevas y aplica `sql/002_nomenclatura_sernanp.sql` para migrar bases existentes. La aplicacion no crea tablas al
 iniciar; `verifyDatabaseSchema()` solo verifica que el esquema este completo.
 
-| Objeto          | Uso                                                   |
-| --------------- | ----------------------------------------------------- |
-| `comprobantes`  | Compra, estado fiscal, resultado, intentos y reserva. |
-| `sunat_envios`  | Solicitud, ZIP, SOAP, CDR y ambiente del envio.       |
-| `sunat_control` | Serializacion de envios SUNAT.                        |
-| `documentos`    | Metadatos y hashes de PDF/XML/CDR.                    |
-| `entregas`      | Correo y callback con reservas y reintentos.          |
-| `auditoria`     | Acciones relevantes del proceso.                      |
+| Objeto            | Uso                                                   |
+| ----------------- | ----------------------------------------------------- |
+| `t_comprobante`   | Compra, estado fiscal, resultado, intentos y reserva. |
+| `t_sunat_envio`   | Solicitud, ZIP, SOAP, CDR y ambiente del envio.       |
+| `t_sunat_control` | Serializacion de envios SUNAT.                        |
+| `t_documento`     | Metadatos y hashes de PDF/XML/CDR.                    |
+| `t_entrega`       | Correo y callback con reservas y reintentos.          |
+| `t_auditoria`     | Acciones relevantes del proceso.                      |
 
 `DB_DRIVER=pglite` se reserva para desarrollo y pruebas internas. El despliegue compartido debe usar
 PostgreSQL con un esquema propio de Comprobantes. Los documentos se guardan en `./documentos`; los
@@ -133,9 +133,11 @@ plantilla conserva paginacion, detalle, totales e importe en letras.
 ## Verificacion antes de transferir
 
 1. Instalar con Node.js 20 y conservar `package-lock.json`.
-2. Solicitar al DBA la ejecucion de `sql/001_esquema.sql`.
+2. Solicitar al DBA la ejecucion de `sql/001_esquema.sql` para una base nueva; si existe, respaldar, detener API/workers y ejecutar `sql/002_nomenclatura_sernanp.sql`.
 3. Configurar secretos fuera del repositorio a partir de `.env.example`.
 4. Ejecutar `npm test` cuando se disponga de la suite interna; ejecutar siempre `npm run check` y
    `npm run format:check`.
 5. Usar `npm run sunat:diagnostico` solo para comprobar el WSDL; este comando no emite.
 6. Realizar pruebas controladas en beta sin usar datos o credenciales reales en archivos versionados.
+
+Las secuencias vigentes son `t_sunat_envio_int_numero_seq` (correlativo fiscal) y `t_auditoria_PK_auditoria_seq` (identidad de `t_auditoria."PK_auditoria"`). El arranque verifica ambas sin consumir valores. Los contratos HTTP y las propiedades internas conservan sus nombres mediante el mapeo de modelos.

@@ -14,7 +14,7 @@ Abra una terminal nueva de VS Code antes de instalar: la configuracion del proye
 runtime portatil primero en `PATH`. `.npmrc` y el script `preinstall` rechazan cualquier instalacion
 que no se ejecute con Node.js 20; `package.json` no descarga ni sustituye el runtime del sistema.
 
-Antes de iniciar, el DBA debe ejecutar [sql/001_esquema.sql](sql/001_esquema.sql) en la base PostgreSQL y entregar `DATABASE_URL` con acceso al esquema `comprobantes`. El backend no crea ni modifica tablas durante el arranque.
+Para una instalacion nueva, antes de iniciar el DBA debe ejecutar [sql/001_esquema.sql](sql/001_esquema.sql) en la base PostgreSQL. Para una base existente, debe ejecutar [sql/002_nomenclatura_sernanp.sql](sql/002_nomenclatura_sernanp.sql) siguiendo las instrucciones de migracion al final de este documento y entregar `DATABASE_URL` con acceso al esquema `comprobantes`. El backend no crea ni modifica tablas durante el arranque.
 
 ```powershell
 npm install
@@ -145,7 +145,7 @@ un mecanismo para reiniciar la numeracion de una serie en uso.
 Para consultar la secuencia sin consumir un numero (adaptar el esquema si corresponde):
 
 ```sql
-SELECT last_value, is_called FROM comprobantes.sunat_numero_seq;
+SELECT last_value, is_called FROM comprobantes.t_sunat_envio_int_numero_seq;
 ```
 
 En una instalacion nueva, `last_value=1` e `is_called=false` indican que el primer numero sera 1.
@@ -215,3 +215,42 @@ Cambiar de empresa exige ademas provisionar su certificado, coordinar Boletos y 
 la base y numeracion; cambiar solo el RUC no completa la implementacion.
 
 En perfiles productivos solo de facturas puede dejar SUNAT_SERIE_BOLETA vacio: el envio de boletas permanece bloqueado. Beta sigue requiriendo ambas series. Una serie de boleta informada se valida incluso en produccion.
+
+## Migracion de nomenclatura SERNANP (2026-12-13)
+
+Para una base existente con las seis tablas anteriores, usar [sql/002_nomenclatura_sernanp.sql](sql/002_nomenclatura_sernanp.sql). El script 001 queda para instalaciones nuevas y rechaza bases pendientes de migrar.
+
+1. Respaldar la base y detener todas las instancias de API y workers de Comprobantes.
+2. Ejecutar 002 con el propietario de las tablas (o el DBA) en la base correcta, usando un cliente que se detenga ante el primer error, por ejemplo: `psql -X --set ON_ERROR_STOP=on --file sql/002_nomenclatura_sernanp.sql`. Usar la conexion habitual del DBA sin incluir credenciales en el comando.
+3. Desplegar esta version de la aplicacion y reiniciar API y workers. Verificar arranque, consultas, documentos historicos y procesamiento pendiente.
+
+Los scripts usan el esquema `comprobantes`. Si DB_SCHEMA es distinto, el DBA debe adaptar las referencias al esquema en el script antes de ejecutarlo. No ejecutar 001 sobre una base antigua.
+
+002 es transaccional y repetible. Renombra tablas y columnas conservando filas, tipos, defaults, indices, restricciones, reservas y permisos existentes. Conserva los nombres de indices y restricciones y no reinicia `t_sunat_envio_int_numero_seq`. No copia datos ni contacta SUNAT. Requiere el esquema anterior completo; estructuras incompletas o con nombres antiguos y nuevos en conflicto producen un error y rollback. Ante un error en una sesion interactiva, ejecutar ROLLBACK antes de continuar. Ante una falla de despliegue posterior al commit, mantener los procesos detenidos y restaurar el respaldo junto con la version anterior de la aplicacion.
+
+Las tablas nuevas son `t_comprobante`, `t_documento`, `t_entrega`, `t_auditoria`, `t_sunat_envio` y `t_sunat_control`. Los prefijos PK_ y FK_ se citan con comillas dobles en SQL. El mapeo de resultados mantiene los contratos HTTP y propiedades internas anteriores; no cambia los flujos de negocio. Boletos y su tabla de integracion quedan fuera de esta migracion.
+
+Validacion: `npm test` incluye migracion con datos historicos y rollback por conflicto; `npm run check` verifica sintaxis y configuracion. Las pruebas usan datos ficticios y PGlite en memoria. La aplicacion no ejecuta la migracion al arrancar.
+
+## Prevalidacion fiscal local antes de emitir
+
+Desde backend-comprobantes, seleccione el archivo de entorno que desea verificar:
+
+```powershell
+$env:COMPROBANTES_ENV_FILE='.local/edm/.env'
+npm run sunat:prevalidar
+# Cuando exista un contrato de venta preparado localmente:
+npm run sunat:prevalidar -- --compra .local/edm/venta.json
+```
+
+El comando valida configuracion fiscal, formato RUC/usuario, identidad y vigencia temporal del
+certificado, y correspondencia con la clave privada. Con --compra valida el contrato y construye,
+firma y verifica el XML solo en memoria usando el numero 1 de previsualizacion. No guarda ese XML,
+no reserva numeros, no inicia workers y no contacta SUNAT. No comprueba revocacion, registro en
+SOL, permisos del usuario, XSD ni reglas fiscales externas. Mantener el JSON con datos de venta
+fuera de Git. La respuesta productiva debe obtenerse por el proveedor persistente normal, que
+reserva numeros y conserva SOAP/CDR; no usar la previsualizacion como documento emitido.
+
+Las compras de SERNANP no deben convertirse en ventas de una empresa alterna. Una prueba
+productiva requiere los datos y afectacion confirmados de una operacion real del emisor usado.
+Una validacion con otro emisor no acredita habilitacion, series ni tratamiento fiscal institucional.

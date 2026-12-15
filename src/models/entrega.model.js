@@ -1,7 +1,9 @@
+import { withApplicationRows } from './application-rows.js';
 import { randomUUID } from 'node:crypto';
 import { applicationNow, addSeconds } from '../utils/time.js';
 
 export function createEntregaModel(database) {
+  database = withApplicationRows(database);
   return {
     claim(limit, leaseSeconds) {
       // FASES 5 y 6/6.
@@ -13,12 +15,12 @@ export function createEntregaModel(database) {
       return database.transaction((tx) =>
         tx.query(
           `WITH candidates AS (
-        SELECT id FROM entregas WHERE (estado='PENDIENTE' AND proximo_intento<=$2)
-        OR (estado='PROCESANDO' AND reserva_hasta<$2)
-        ORDER BY proximo_intento,creado_en,id FOR UPDATE SKIP LOCKED LIMIT $1
-      ) UPDATE entregas e SET estado='PROCESANDO',intentos=e.intentos+1,
-        reserva_token=$3,reserva_hasta=$4,actualizado_en=$2
-        FROM candidates WHERE e.id=candidates.id RETURNING e.*`,
+        SELECT "PK_entrega" FROM t_entrega WHERE ("var_estado"='PENDIENTE' AND "tsp_fec_proximo_intento"<=$2)
+        OR ("var_estado"='PROCESANDO' AND "tsp_fec_reserva_hasta"<$2)
+        ORDER BY "tsp_fec_proximo_intento","tsp_fec_creacion","PK_entrega" FOR UPDATE SKIP LOCKED LIMIT $1
+      ) UPDATE t_entrega e SET "var_estado"='PROCESANDO',"int_intentos"=e."int_intentos"+1,
+        "var_reserva_token"=$3,"tsp_fec_reserva_hasta"=$4,"tsp_fec_modificacion"=$2
+        FROM candidates WHERE e."PK_entrega"=candidates."PK_entrega" RETURNING e.*`,
           [limit, now, randomUUID(), leaseUntil],
         ),
       );
@@ -31,15 +33,15 @@ export function createEntregaModel(database) {
       const now = applicationNow();
       return database.transaction(async (tx) => {
         const updated = await tx.query(
-          `UPDATE entregas SET estado=$3,ultimo_error=NULL,
-          reserva_token=NULL,reserva_hasta=NULL,actualizado_en=$4
-          WHERE id=$1 AND reserva_token=$2 RETURNING id`,
+          `UPDATE t_entrega SET "var_estado"=$3,"var_ultimo_error"=NULL,
+          "var_reserva_token"=NULL,"tsp_fec_reserva_hasta"=NULL,"tsp_fec_modificacion"=$4
+          WHERE "PK_entrega"=$1 AND "var_reserva_token"=$2 RETURNING "PK_entrega"`,
           [job.id, job.reserva_token, state, now],
         );
         if (updated.length)
           await tx.query(
-            `INSERT INTO auditoria(comprobante_id,accion,actor,detalle,creado_en)
-          VALUES($1,$2,'WORKER',$3,$4) RETURNING id`,
+            `INSERT INTO t_auditoria("FK_comprobante","var_accion","var_actor","var_detalle","tsp_fec_creacion")
+          VALUES($1,$2,'WORKER',$3,$4) RETURNING "PK_auditoria"`,
             [job.comprobante_id, `${job.tipo}_${state}`, job.id, now],
           );
       });
@@ -50,9 +52,9 @@ export function createEntregaModel(database) {
       // CONTINUA EN: si quedan intentos, el siguiente deliver() vuelve a tomar la misma entrega.
       const now = applicationNow();
       return database.query(
-        `UPDATE entregas SET estado=$3,ultimo_error=$4,
-        proximo_intento=$5,reserva_token=NULL,reserva_hasta=NULL,actualizado_en=$6
-        WHERE id=$1 AND reserva_token=$2 RETURNING id`,
+        `UPDATE t_entrega SET "var_estado"=$3,"var_ultimo_error"=$4,
+        "tsp_fec_proximo_intento"=$5,"var_reserva_token"=NULL,"tsp_fec_reserva_hasta"=NULL,"tsp_fec_modificacion"=$6
+        WHERE "PK_entrega"=$1 AND "var_reserva_token"=$2 RETURNING "PK_entrega"`,
         [
           job.id,
           job.reserva_token,
