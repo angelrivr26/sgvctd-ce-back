@@ -4,6 +4,7 @@ import { canonicalJson, digest } from '../utils/security.js';
 import { AppError } from '../utils/errors.js';
 import { validateEmissionResult } from '../validators/resultado-emision.validator.js';
 import { applicationNow, addSeconds } from '../utils/time.js';
+import { isSunatPermissionFault } from '../utils/sunat-permission-fault.js';
 
 function validateDocumentSet(documents, templateVersion) {
   const types = documents.map((document) => document.tipo);
@@ -369,6 +370,43 @@ export function createComprobanteModel(database) {
             409,
             'ESTADO_INVALIDO',
             'Solo se pueden reintentar incidencias recuperables. Un rechazo SUNAT persistido requiere revisar los datos de origen.',
+          );
+        }
+        // La fila de la compra sigue bloqueada: el worker no puede reservarla hasta el commit.
+        // Reutilizar numero y XML, conservando el SOAP anterior antes de limpiar la respuesta activa.
+        const [submission] = await tx.query(
+          'SELECT * FROM t_sunat_envio WHERE "PK_comprobante"=$1 FOR UPDATE',
+          [id],
+        );
+        if (
+          !updated[0].resultado_emision &&
+          submission?.estado === 'RESPONDIDO' &&
+          isSunatPermissionFault(submission.respuesta_soap)
+        ) {
+          const archived = JSON.stringify([
+            {
+              codigo: '0111',
+              soap: submission.respuesta_soap,
+              httpStatus: submission.http_status,
+              fechaRespuesta: submission.fecha_respuesta,
+              reintentoManualEn: now,
+              actor,
+            },
+          ]);
+          await tx.query(
+            `UPDATE t_sunat_envio SET "jsn_solicitud"=jsonb_set("jsn_solicitud",'{excepcionesPrevias}',
+               COALESCE("jsn_solicitud"->'excepcionesPrevias','[]'::jsonb) || $2::jsonb),
+             "var_estado"='PREPARADO',"var_respuesta_soap"=NULL,"int_http_status"=NULL,
+             "tsp_fec_respuesta"=NULL,"var_error_transporte"=NULL
+             WHERE "PK_comprobante"=$1 RETURNING "PK_comprobante"`,
+            [id, archived],
+          );
+          await audit(
+            tx,
+            id,
+            'REINTENTO_PERMISO_SUNAT',
+            actor,
+            'Fault 0111 archivado en solicitud.excepcionesPrevias; mismo XML, serie y numero.',
           );
         }
         await audit(tx, id, 'REINTENTO_MANUAL', actor);

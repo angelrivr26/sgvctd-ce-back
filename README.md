@@ -254,3 +254,34 @@ reserva numeros y conserva SOAP/CDR; no usar la previsualizacion como documento 
 Las compras de SERNANP no deben convertirse en ventas de una empresa alterna. Una prueba
 productiva requiere los datos y afectacion confirmados de una operacion real del emisor usado.
 Una validacion con otro emisor no acredita habilitacion, series ni tratamiento fiscal institucional.
+
+## Pruebas beta con identidad del emisor configurado
+
+Beta admite el RUC del emisor: no exige el RUC ficticio historico de este proyecto. Configure el
+mismo emisor en Boletos (COMPROBANTES_EMISOR__) y Comprobantes (SUNAT_EMISOR__). Para beta,
+SUNAT_USERNAME es RUC seguido de MODDATOS y SUNAT_PASSWORD es MODDATOS, segun
+https://orientacion.sunat.gob.pe/12-pautas-servicio-beta.
+El certificado local generado contiene el RUC configurado y la marca SOLO PRUEBA SUNAT BETA.
+Use una carpeta SUNAT_CERTIFICATE_DIRECTORY distinta por emisor. No reutilice el certificado
+beta anterior de otro RUC ni el certificado privado productivo para esta prueba. La aplicacion
+rechaza el certificado beta en produccion. Reinicie ambos backends tras modificar su entorno.
+
+El cambio de ambiente requiere URL, usuario, clave y certificado del ambiente correspondiente,
+revision de cola y numeracion, y reglas tributarias confirmadas. Una CDR beta aceptada acredita
+el resultado de esa prueba y no la habilitacion productiva. No cambie payloads historicos para
+reintentar: use una compra nueva y preserve la evidencia anterior. EXONERADO/INAFECTO/GRAVADO
+siguen siendo datos del contrato; el nombre del emisor no determina la afectacion.
+
+## Reintento manual tras corregir permisos SUNAT
+
+El boton Reintentar procesamiento permite recuperar un Fault SOAP `Client.0111` (sin perfil de
+emision) cuando no hay resultado fiscal persistido. Dentro de la misma transaccion se archiva
+la respuesta SOAP completa, HTTP, fecha y actor en `jsn_solicitud.excepcionesPrevias`, se registra
+`REINTENTO_PERMISO_SUNAT` y el envio vuelve a PREPARADO conservando el XML firmado, la serie
+y el numero originales. El worker realiza el nuevo POST solo despues de confirmar la transaccion.
+
+No crea una compra ni consume otro numero. No aplica a otros errores, CDR de rechazo o aceptacion,
+XML de respuesta invalido ni envios con resultado incierto. No comprueba que SUNAT ya haya
+propagado el permiso: el nuevo intento puede recibir otro 0111. Compare la fecha de respuesta del
+diario para distinguir una respuesta nueva de una historica. Actualizar el permiso en SOL no
+cambia por si solo la respuesta previamente almacenada. Reiniciar backend tras desplegar el cambio.

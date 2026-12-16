@@ -940,11 +940,69 @@ Cada cambio en `backend-comprobantes/` o `frontend-comprobantes/` debe actualiza
 
 - **Resultado de inspeccion local:** el perfil alterno conserva el esquema anterior; faltan las tablas y secuencias con nomenclatura t_ que ahora requiere la aplicacion. No se aplico migracion ni se alteraron datos; debe respaldarse y adaptar sql/002_nomenclatura_sernanp.sql a comprobantes_edm antes de retomar el circuito. El usuario solicita recorrer Boletos con la empresa alterna; se mantiene detenido el envio productivo porque el contrato de compra institucional no constituye una venta del emisor alterno.
 
-
 # Perfil de conexion local Boletos y empresa alterna (2026-12-15)
 
 - **Alcance:** perfil local boletos.env, excluido de Git, con emisor fiscal coincidente, destino loopback 4015 y callback loopback 3010 con claves compartidas. No se modifica el .env habitual de Boletos. Se eliminan los valores de conexion a la base habitual del perfil nuevo para exigir una base local exclusiva; integracion y workers permanecen detenidos. Modos locales de pago configurados sin habilitar QR.
 - **Motivo:** preparar recepcion local sin mezclar compras ni activar una emision productiva bajo un emisor diferente del vendedor.
 - **Validacion:** revision de claves, coincidencia del emisor y URL versionada contra los clientes HTTP existentes. No se inicia Boletos, no se paga ni se envia a SUNAT.
 - **Limitaciones:** falta base PostgreSQL local de Boletos, esquema y afectacion. El perfil Comprobantes requiere migracion de nomenclatura. No se valida una compra productiva ni se garantiza que los proveedores de pago esten disponibles.
+
+# Seleccion de empresa alterna en archivos habituales (2026-12-15)
+
+- **Alcance:** respaldo de ambos archivos habituales bajo .local/edm/respaldos; se aplica el perfil fiscal alterno a .env de Comprobantes conservando puerto 4005, almacenamiento y base PGlite aislados y workers detenidos. Boletos usa emisor coincidente, URL loopback, claves compartidas y fecha de captura nueva para evitar seleccionar pagos historicos. Se normalizan finales de linea de los archivos operativos para lectura consistente.
+- **Validacion:** coincidencia de RUC y claves comprobada sin publicar valores. Prevalidacion local de certificado y configuracion. No se reinician servicios ni se envian comprobantes.
+- **Limitaciones:** base de Boletos conserva la conexion remota existente; afectacion EXONERADO conservada, no validada para una venta de la empresa alterna. Base PGlite requiere migracion de nomenclatura antes de arrancar esta version. Reiniciar procesos para cargar los cambios. No se habilita emision productiva de entradas institucionales bajo otro vendedor.
+
+# Conexion del perfil habitual a PostgreSQL verificado (2026-12-15)
+
+- **Alcance:** .env vuelve a DB_DRIVER=postgres y al esquema comprobantes de la conexion previa, conservando identidad, certificado y serie del perfil alterno. Se respalda el archivo antes de editar. Workers deshabilitados.
+- **Validacion:** conexion PostgreSQL y verifyDatabaseSchema aprobadas en solo lectura; t_sunat_envio sin filas al momento de revisar. No se alteran tablas, secuencias ni datos; no se contacta SUNAT.
+- **Limitaciones:** cambio requiere reinicio del backend; no habilita emision. Base remota existente, no local. Las compras pendientes conservan snapshots de emisor anteriores y no se transforman por cambiar el entorno.
+
+- **Restauracion de acceso humano (2026-12-15):** a indicacion del usuario se restauran ADMIN_USERNAME y ADMIN_PASSWORD previos desde el respaldo en .env y perfil alterno. No se modifican credenciales SUNAT, emisor, integracion ni workers. Cambio requiere reiniciar backend; no se muestran secretos.
+
+# Exclusion de dos compras antiguas de la cola (2026-12-15)
+
+- **Alcance:** a solicitud del usuario, compras 58077 y 58081 pasan de PENDIENTE a REQUIERE_ATENCION con motivo EXCLUIDO_MANUALMENTE y auditoria EXCLUSION_MANUAL_COLA. No se modifican payloads ni estados fiscales, no se borran datos ni se generan entregas.
+- **Validacion:** transaccion unica con bloqueo de filas; se exige estado pendiente, cero intentos, ausencia de reserva, serie, numero, envio fiscal, documentos y entregas. Resultado verificado por API. Worker solo reserva PENDIENTE o PROCESANDO vencido, por lo que no selecciona estas incidencias.
+- **Limitaciones:** exclusion automatica, no anulacion fiscal. El reintento manual del panel puede devolverlas a la cola; no ejecutarlo sobre estas compras. No se activa worker ni se contacta SUNAT.
+
+# Seleccion de SUNAT beta para validacion local (2026-12-15)
+
+- **Alcance:** ambos .env habituales pasan a emisor ficticio coincidente; URL beta, credenciales publicas MODDATOS y certificado beta separado. Series F001/B001; workers habilitados en archivo para el proximo arranque. Acceso humano y perfil alterno conservados, con respaldo previo.
+- **Validacion:** prevalidacion local; no se reinician servicios ni se contacta SUNAT durante la configuracion. Las dos compras excluidas siguen fuera de la cola.
+- **Limitaciones:** reiniciar ambos backends antes de comprar. La base sigue siendo PostgreSQL remoto. Para volver a produccion no basta cambiar URL: hay que seleccionar perfil completo y verificar ausencia de pendientes/reservas y coherencia del diario fiscal por ambiente.
+
+# Beta con RUC configurable y firma de prueba separada (2026-12-15)
+
+- **Alcance:** se retira la restriccion local al RUC ficticio historico. Beta conserva la validacion del emisor esperado; el certificado autofirmado incorpora el RUC configurado y se rechaza si pertenece a otro emisor. Produccion rechaza certificados marcados como beta. Ambos archivos operativos usan la identidad alterna, credenciales MODDATOS y carpeta beta propia, conservando perfil productivo, acceso humano y documentos historicos.
+- **Motivo:** recorrer Boletos y Comprobantes con datos del emisor alterno en el servicio beta conforme a sus pautas oficiales, sin sustituir los requisitos productivos.
+- **Validacion:** prevalidacion local correcta; regresion de RUC alterno, firma XML, rechazo de certificado beta en produccion y bloqueo por RUC distinto; suite y check ejecutados.
+- **Limitaciones:** falta reiniciar ambos servicios y realizar una compra nueva beta para verificar SOAP/CDR y entregas. No se reintenta la compra historica ni se contacta produccion. La afectacion recibida no se modifica ni valida contablemente por este cambio.
+
+- **Resultado:** 36 pruebas aprobadas, incluidas firma beta con emisor alterno y rechazo de certificado beta en produccion. Prevalidacion local y git diff --check correctos. No se ha ejecutado un envio fiscal nuevo por este cambio; pendiente compra beta despues del reinicio.
+
+# Descarga autenticada de documentos desde el panel (2026-12-15)
+
+- **Alcance:** servicio Angular descarga documentos como Blob mediante HttpClient y el interceptor de sesion; el detalle conserva enlace accesible, muestra progreso y error, genera descarga local y libera el object URL. Aplica a PDF, XML y CDR sin cambiar permisos del backend.
+- **Motivo:** navegar directamente a una URL protegida no incluye la cabecera Basic guardada en memoria y devolvia SESION_REQUERIDA.
+- **Validacion:** compilacion Angular y prueba de navegador de un PDF existente, verificando cabecera de autenticacion, bytes PDF y permanencia en el detalle. La prueba no crea compras ni emite comprobantes.
+- **Limitaciones:** requiere sesion del panel; copiar la URL protegida fuera del panel no proporciona autenticacion. No se modifican documentos ni respuestas fiscales.
+
+- **Resultado:** npm run build aprobado; prueba Playwright de descarga autenticada aprobada con PDF existente, firma de archivo %PDF- verificada y sin abandonar el detalle. git diff --check correcto. No se generan compras ni se contacta SUNAT en la prueba.
+
+# Preparacion de perfil productivo alterno sin envio automatico (2026-12-15)
+
+- **Alcance:** se seleccionan en .env habitual URL, credenciales, certificado, clave, identidad, serie F901 y local del perfil alterno productivo. Respaldo beta previo. Acceso del panel y conexion de base conservados; WORKERS_ENABLED=false en archivo.
+- **Validacion:** API sin compras PENDIENTE ni PROCESANDO al revisar; prevalidacion local de configuracion, RUC, vigencia y correspondencia de claves correcta. No se inicia emision ni se contacta SUNAT.
+- **Limitaciones:** proceso actual conserva su entorno hasta reiniciar. Numeracion comparte esquema con la prueba beta; no se resetea ni se acredita primer correlativo productivo. Falta afectacion tributaria validada y operacion real de la empresa alterna; las boletas productivas siguen bloqueadas.
+
+# Recuperacion manual de Fault de permisos 0111 (2026-12-15)
+
+- **Alcance:** al pulsar Reintentar en una incidencia sin resultado fiscal y con Fault SOAP Client.0111 persistido, se archiva la respuesta integra en solicitud.excepcionesPrevias y se devuelve el mismo envio a PREPARADO en la transaccion del reintento. Se conservan XML firmado, serie y numero; no se reserva otro correlativo. Auditoria REINTENTO_PERMISO_SUNAT.
+- **Motivo:** el reintento anterior solo reprogramaba la compra y volvia a interpretar el Fault persistido, sin consultar nuevamente SUNAT tras corregir permisos.
+- **Validacion:** diario productivo consultado en solo lectura: respuesta original Client.0111 de la factura F901-7 sin actualizar pese a reintentos. Pruebas aisladas verifican archivo integro, numero inalterado, no reset ante otros faults, resultado existente o respuesta invalida y rechazo de segundo reintento mientras pendiente.
+- **Limitaciones:** no se cambia el permiso SOL ni se garantiza su propagacion. No se ejecuta el boton ni se envia a SUNAT durante la correccion. El siguiente reintento manual puede hacer un POST real; requiere reiniciar el backend con este cambio.
+
+- **Resultado:** 38 pruebas aprobadas, incluidas recuperacion manual 0111 y conservacion de serie/numero/SOAP. git diff --check correcto. No se ejecuta ninguna mutacion sobre el diario productivo ni se hace un POST a SUNAT durante las pruebas.
 

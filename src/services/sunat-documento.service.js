@@ -44,7 +44,7 @@ export async function loadSunatCertificate(config) {
           '-out',
           certificatePath,
           '-subj',
-          '/C=PE/O=SOLO PRUEBA SUNAT BETA/CN=EMISOR FICTICIO/serialNumber=20000000001',
+          `/C=PE/O=SOLO PRUEBA SUNAT BETA/CN=EMISOR DE PRUEBA/serialNumber=${config.issuer?.ruc || '20000000001'}`,
         ],
         { encoding: 'utf8', timeout: 30000, windowsHide: true },
       );
@@ -66,6 +66,12 @@ export async function loadSunatCertificate(config) {
     throw new Error('El certificado SUNAT esta vencido.');
   if (config.environment === 'beta' && !parsed.subject.includes('SOLO PRUEBA SUNAT BETA'))
     throw new Error('Beta requiere el certificado local identificado como SOLO PRUEBA SUNAT BETA.');
+  if (config.environment === 'beta' && config.issuer && !parsed.subject.includes(config.issuer.ruc))
+    throw new Error(
+      'El certificado beta no corresponde al RUC configurado; use una carpeta por emisor.',
+    );
+  if (config.environment === 'production' && parsed.subject.includes('SOLO PRUEBA SUNAT BETA'))
+    throw new Error('Produccion no admite certificados identificados como SOLO PRUEBA SUNAT BETA.');
   return { privateKey, certificate };
 }
 
@@ -222,8 +228,6 @@ export function createSunatRequest(input, config, { numero, now = new Date() }) 
     )
   )
     reject('El emisor de la compra no coincide con SUNAT_EMISOR_* del ambiente configurado.');
-  if (config.environment === 'beta' && payload.emisor.ruc !== '20000000001')
-    reject('SUNAT beta requiere el emisor ficticio 20000000001.');
   if (!/^[1-9]\d{0,7}$/.test(numero)) reject('Numeracion SUNAT fuera de rango.');
   const lines = payload.detalle.map((item) => prepareLine(item, config));
 
