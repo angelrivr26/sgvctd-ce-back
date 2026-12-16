@@ -77,12 +77,20 @@ export async function loadSunatCertificate(config) {
 
 /** Firma local; la clave privada nunca se incorpora al XML ni sale del proceso. */
 export function signUblXml(xml, { privateKey, certificate }) {
+  return signDocument(xml, { privateKey, certificate }, 'Invoice');
+}
+
+export function signSummaryXml(xml, credentials) {
+  return signDocument(xml, credentials, 'SummaryDocuments');
+}
+
+function signDocument(xml, { privateKey, certificate }, rootName) {
   const document = parseXml(xml);
   if (
-    document.documentElement.localName !== 'Invoice' ||
+    document.documentElement.localName !== rootName ||
     document.getElementsByTagNameNS(ds, 'Signature').length
   )
-    throw new Error('Se requiere un Invoice sin firma previa.');
+    throw new Error(`Se requiere un ${rootName} sin firma previa.`);
   uniqueElement(
     document,
     'urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2',

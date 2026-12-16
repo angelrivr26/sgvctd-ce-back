@@ -105,3 +105,12 @@ CREATE TABLE IF NOT EXISTS t_sunat_control (
   "tsp_fec_disponible_desde" timestamptz NOT NULL DEFAULT now()
 );
 INSERT INTO t_sunat_control("PK_sunat_control") VALUES(1) ON CONFLICT("PK_sunat_control") DO NOTHING;
+
+-- Contador propio del Resumen Diario: independiente de las series de comprobantes.
+CREATE TABLE IF NOT EXISTS t_sunat_resumen_contador (
+  var_ambiente varchar(10) NOT NULL CHECK (var_ambiente IN ('beta','production')),
+  var_ruc varchar(11) NOT NULL CHECK (var_ruc ~ '^[0-9]{11}$'),
+  dat_fecha date NOT NULL,
+  int_numero integer NOT NULL CHECK (int_numero BETWEEN 1 AND 99999),
+  PRIMARY KEY (var_ambiente,var_ruc,dat_fecha)
+);

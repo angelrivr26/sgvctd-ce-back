@@ -201,8 +201,9 @@ empresa como prueba.
 Iniciar con `npm run start:prod`, o desplegar con
 `docker compose --env-file .env.production up -d --build`. Confirmar previamente que el esquema
 no sea atendido por otro worker. Habilitar procesamiento solo al preparar una operacion real y
-controlada del emisor institucional. Las boletas individuales estan bloqueadas en produccion;
-falta implementar el Resumen Diario.
+controlada del emisor institucional. Las facturas conservan el envio individual `sendBill`.
+Las boletas nuevas usan Resumen Diario `sendSummary` y consulta del ticket `getStatus`;
+no se envian individualmente.
 
 El cierre satisfactorio requiere estado PROCESADO, estadoFiscal ACEPTADO, documentos DISPONIBLES
 y respuestaSunat con ambiente production y codigo 0, revisando tambien observaciones y CDR.
@@ -214,7 +215,65 @@ Revisar variables del servicio: tienen prioridad sobre el archivo y pueden conse
 Cambiar de empresa exige ademas provisionar su certificado, coordinar Boletos y mantener separada
 la base y numeracion; cambiar solo el RUC no completa la implementacion.
 
-En perfiles productivos solo de facturas puede dejar SUNAT_SERIE_BOLETA vacio: el envio de boletas permanece bloqueado. Beta sigue requiriendo ambas series. Una serie de boleta informada se valida incluso en produccion.
+En perfiles productivos solo de facturas puede dejar SUNAT_SERIE_BOLETA vacio: se requiere
+configurar una serie Bxxx coordinada antes de procesar boletas. Beta sigue requiriendo ambas
+series. Una serie de boleta informada se valida incluso en produccion.
+
+## Boletas mediante Resumen Diario
+
+La ruta de factura conserva `sendBill`, su diario, lectura de CDR y recuperacion
+`getStatusCdr`. La ruta de boleta nueva, tanto en beta como en produccion, prepara un
+resumen complementario de una linea por compra. La guia SUNAT permite uno o mas documentos
+del mismo dia y multiples resumenes complementarios; no se espera al cierre del dia.
+
+Antes de habilitar boletas en una base existente, el DBA debe ejecutar
+[sql/003_resumen_diario.sql](sql/003_resumen_diario.sql) en la base correcta, con
+`search_path` apuntando exclusivamente al esquema `DB_SCHEMA` de Comprobantes y `pg_catalog`.
+Es una migracion aditiva y repetible: solo crea `t_sunat_resumen_contador`; no modifica
+comprobantes, diarios, estados, series ni secuencias de facturas. Instalaciones nuevas con
+001 ya incluyen esta tabla. La aplicacion no aplica migraciones al arrancar; una base sin
+003 puede continuar facturando y muestra un error explicito al preparar una boleta.
+
+- Configurar `SUNAT_SERIE_BOLETA=Bxxx` con la serie y numeracion coordinadas para el emisor.
+  No reutilizar series/numeracion de otro sistema. Coordinar tambien el correlativo RC
+  del dia si otro sistema presenta resumenes para el mismo RUC.
+- No hay una URL ni credenciales adicionales: usa `SUNAT_URL`, certificado y usuario del
+  mismo ambiente. Cambiar el .env requiere reiniciar. Nunca cambiar de ambiente para
+  continuar un diario ya preparado: debe resolverse en el ambiente original.
+- Se validan los datos recibidos y se firman el Invoice de boleta UBL 2.1 y el resumen
+  SummaryDocuments UBL 2.0 / CustomizationID 1.1. Los importes salen del Invoice validado,
+  sin inferir afectaciones ni tasas fiscales. Soporta gravado, exonerado e inafecto;
+  una boleta con varias tasas gravadas diferentes requiere ampliacion del contrato.
+- El contador RC es atomico por ambiente, RUC y fecha Lima, de 1 a 99999. Es independiente
+  del correlativo del comprobante, que mantiene el mecanismo existente. La preparacion
+  concurrente puede dejar huecos de reserva, pero solo se envia el diario ganador.
+- Antes del POST se guarda el XML firmado. `sendSummary` devuelve un ticket, que se guarda
+  antes de consultar. El estado 98 espera al siguiente ciclo (al menos 5 segundos) sin
+  consumir intentos de emision; pasado un dia requiere atencion. Los fallos de red al
+  consultar usan la politica existente de reintentos y conservan el ticket.
+- Solo una CDR final coherente, con archivo y referencia RC correctos y codigo 0, habilita
+  PDF, XML, correo y callback. Un rechazo con CDR no se convierte en aceptacion ni se reenvia.
+  El XML descargable es la boleta firmada; la CDR corresponde al resumen de una sola boleta.
+  El resumen firmado permanece en `t_sunat_envio.jsn_solicitud.resumen.xml`.
+- El diario conserva la respuesta original de `sendSummary`, ticket, ultima consulta y CDR
+  final en `jsn_solicitud.resumen`. El historial del detalle registra
+  `RESUMEN_TICKET_RECIBIDO` y `RESUMEN_CDR_RECIBIDA`, incluyendo el ticket.
+- Si se pierde el ticket despues de comenzar el POST, el envio queda incierto: conciliar
+  con SUNAT antes de cualquier reenvio. Si el ticket existe, el boton de reintento consulta
+  ese mismo ticket, sin renumerar, volver a firmar ni reenviar la boleta. El tratamiento
+  manual existente del Fault Client.0111 permite reintentar un rechazo de permisos al envio,
+  conservando XML y numeracion. No se habilitan automaticamente boletas historicas bloqueadas.
+
+Validacion de desarrollo: pruebas aisladas con respuestas SOAP controladas cubren aceptacion,
+98, rechazo, concurrencia, reinicio, timeout, permisos, CDR ajena y regresion de factura.
+La prueba externa con datos y certificado ficticios obtuvo ticket y CDR de aceptacion beta
+(codigo 0, sin observaciones). Tambien se observaron respuestas HTTP 401 HTML intermitentes
+desde nginx al consultar otros tickets. Se conserva el ticket para reconsultar sin reenviar;
+no se omite la autenticacion ni se simula aceptacion. El SOAPAction usa URI entre comillas.
+No se acredita E2E productivo de boleta. No se uso EDM ni produccion en estas pruebas.
+
+Fuentes: [guia SUNAT del Resumen Diario](https://cpe.sunat.gob.pe/guias-y-manuales)
+y [Manual del Programador SUNAT](https://cpe.sunat.gob.pe/sites/default/files/inline-files/manual_programador%20%281%29.pdf).
 
 ## Migracion de nomenclatura SERNANP (2026-12-13)
 

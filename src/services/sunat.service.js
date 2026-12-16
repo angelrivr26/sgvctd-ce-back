@@ -3,6 +3,7 @@ import { createSunatModel } from '../models/sunat.model.js';
 import { ProviderError } from '../utils/errors.js';
 import { parseXml, uniqueElement, escapeXml } from '../utils/xml.js';
 import { createSunatRequest, loadSunatCertificate, signUblXml } from './sunat-documento.service.js';
+import { createSunatResumenProvider } from './sunat-resumen.service.js';
 
 const soapNamespace = 'http://schemas.xmlsoap.org/soap/envelope/';
 const cbcNamespace = 'urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2';
@@ -14,7 +15,7 @@ function securityHeader(config) {
   return `<soapenv:Header><wsse:Security soapenv:mustUnderstand="1"><wsse:UsernameToken><wsse:Username>${escapeXml(config.username)}</wsse:Username><wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordText">${escapeXml(config.password)}</wsse:Password></wsse:UsernameToken></wsse:Security></soapenv:Header>`;
 }
 
-function soapEnvelope(config, body) {
+export function soapEnvelope(config, body) {
   return `<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="${soapNamespace}" xmlns:ser="http://service.sunat.gob.pe" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">${securityHeader(config)}<soapenv:Body>${body}</soapenv:Body></soapenv:Envelope>`;
 }
 
@@ -29,7 +30,7 @@ function localPreparationError(stage, error) {
   });
 }
 
-async function readResponse(response) {
+export async function readResponse(response) {
   const chunks = [];
   let length = 0;
   try {
@@ -233,6 +234,7 @@ export function createSunatProvider(
   { fetchImpl = fetch, credentials = () => loadSunatCertificate(config) } = {},
 ) {
   const model = createSunatModel(database);
+  const resumen = createSunatResumenProvider({ database, config, fetchImpl, credentials, model });
 
   async function recoverStartedSubmission(row, id) {
     if (row.ambiente !== 'production')
@@ -268,6 +270,7 @@ export function createSunatProvider(
     } catch (error) {
       throw localPreparationError('consultar el diario SUNAT', error);
     }
+    if (row?.solicitud.resumen) return resumen.consultarResultado(row, id);
     if (!row || row.estado === 'PREPARADO') return null;
     if (row.estado === 'ENVIO_INICIADO') return recoverStartedSubmission(row, id);
     const request = row.solicitud;
@@ -404,11 +407,19 @@ export function createSunatProvider(
     // HACE: relee el diario, prepara solo si falta la solicitud y envia una sola vez.
     // CONTINUA EN: consultarResultado(), prepareRequest() y sendPreparedRequest().
     async solicitarEmision(payload, id) {
-      if (payload.tipoComprobante === 'BOLETA' && config.environment === 'production')
-        throw new ProviderError(
-          'La boleta requiere Resumen Diario SUNAT; el envio individual esta bloqueado en produccion.',
-          { uncertain: false, retryable: false },
-        );
+      if (payload.tipoComprobante === 'BOLETA') {
+        const existing = await model.get(id);
+        // Diarios antiguos enviados individualmente en beta conservan su ruta de lectura.
+        if (!existing || existing.solicitud.resumen) return resumen.solicitarEmision(payload, id);
+        if (config.environment === 'production')
+          throw new ProviderError(
+            'La boleta antigua no tiene Resumen Diario; requiere revision manual.',
+            {
+              uncertain: true,
+              retryable: false,
+            },
+          );
+      }
       const previous = await consultarResultado(id);
       if (previous) return previous;
       const row = await prepareRequest(payload, id);

@@ -1006,3 +1006,20 @@ Cada cambio en `backend-comprobantes/` o `frontend-comprobantes/` debe actualiza
 
 - **Resultado:** 38 pruebas aprobadas, incluidas recuperacion manual 0111 y conservacion de serie/numero/SOAP. git diff --check correcto. No se ejecuta ninguna mutacion sobre el diario productivo ni se hace un POST a SUNAT durante las pruebas.
 
+## 2026-12-15 - Boletas asincronas por Resumen Diario sin alterar la ruta de factura
+
+- **Alcance y motivo:** ruta exclusiva de boleta nueva por SummaryDocuments UBL 2.0 / version 1.1, firma local, sendSummary y getStatus, en lugar del bloqueo productivo previo. Factura mantiene sendBill, CDR individual y recuperacion getStatusCdr; no se modifican Boletos, contratos HTTP, credenciales ni .env.
+- **Persistencia:** migracion aditiva 003 y tabla del contador RC atomico por ambiente/RUC/fecha; 001 actualizado para nuevas instalaciones. El diario existente conserva XML de boleta, resumen firmado, respuesta original de envio, ticket, ultima consulta y CDR final. Auditoria de ticket y CDR transaccional; sin transacciones durante red o firma.
+- **Recuperacion:** 98 difiere sin agotar intentos. Consulta fallida conserva ticket; reintento no renumera ni reenvia. Respuesta perdida sin ticket queda incierta y exige conciliacion. Rechazo fiscal y CDR ajena no habilitan documentos. Se conservan diarios beta individuales antiguos para lectura. No se reprocesan compras historicas.
+- **Validacion:** pruebas aisladas de aceptacion/rechazo, espera con maxAttempts=1, documentos y entregas, concurrencia, recuperacion tras reinicio, errores de red, HTTP 401, archivo/referencia de CDR, contador y migracion repetible; regresion de factura sendBill y recuperacion de CDR. Datos/certificado exclusivamente ficticios.
+- **Prueba externa beta:** inicialmente Fault 2992 por tasa faltante en el resumen; se incorpora Percent desde el Invoice validado (0.00 sin operaciones gravadas). sendSummary devuelve ticket; getStatus responde HTTP 401 HTML de nginx. No se obtuvo CDR final externa, ni se emitio con EDM o en produccion. WSDL beta confirma SOAPAction urn:getStatus. No se cambia el protocolo para ocultar ese error.
+- **Limitaciones y operacion:** README documenta migracion, serie Bxxx coordinada, contador RC, diagnostico y reintentos. Una linea por resumen; sin notas, bajas, gratuidades ni multiples tasas gravadas en una boleta. La firma de CDR SUNAT mantiene la limitacion preexistente. Boletas productivas pendientes de validacion E2E real; las pruebas locales no la sustituyen.
+
+- **Resultado externo adicional:** prueba beta con encabezado SOAPAction entre comillas obtuvo ticket 1797395627705 y CDR codigo 0, sin observaciones, para RC-20261215-1 con RUC y certificado ficticios. Otra ejecucion con el mismo formato devolvio HTTP 401: la incidencia es intermitente, no se atribuye exclusivamente al encabezado. Se mantiene la recuperacion segura del mismo ticket; produccion de boleta sigue pendiente de validacion.
+
+- **Cierre de validacion:** 52 pruebas aprobadas (14 nuevas de resumen/regresion), 65 archivos con sintaxis verificada y configuracion/precedencia verificadas. Se aplico 003 en el esquema configurado comprobantes: tabla de contador creada, cero contadores reservados, sin modificar compras ni enviar a produccion. No se modifico ningun .env ni se reiniciaron servicios. Queda pendiente E2E real de boleta del usuario.
+
+## 2026-12-15 - Recuperacion autorizada de compra 58093 y validacion productiva de boleta
+
+- Tras reinicio confirmado por usuario, se verifico compra pagada y sin recepcion local; integracion detenida por HTTP 401 anterior. Se reactivo exclusivamente 58093 a PENDIENTE_ENVIO con guarda por estado/error/comprobante_id nulo y ausencia local; se conservaron evento, payload e intentos.
+- Resultado observado en API local: PROCESADO, ACEPTADO, documentos DISPONIBLES, boleta B001-9, resumen RC-20261215-1, SUNAT production codigo 0 sin observaciones, fecha de respuesta 2026-12-16T04:46:01.043Z. No se reactivaron otras compras ni se alteraron credenciales. La validacion productiva se limita a esta operacion; no garantiza configuracion tributaria de otro emisor.

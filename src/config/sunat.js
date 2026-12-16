@@ -45,7 +45,7 @@ export function parseSunatConfig(env = {}) {
     privateKeyPath: env.SUNAT_PRIVATE_KEY_PATH ? resolve(env.SUNAT_PRIVATE_KEY_PATH) : '',
     certificateDirectory: resolve(env.SUNAT_CERTIFICATE_DIRECTORY || '.local/sunat/certificados'),
     invoiceSeries: required(env.SUNAT_SERIE_FACTURA, 'SUNAT_SERIE_FACTURA'),
-    // Produccion bloquea boletas: un perfil exclusivo de facturas no necesita su serie.
+    // Un perfil exclusivo de facturas no necesita serie de boleta. Se exige al preparar el resumen.
     receiptSeries:
       endpointUrl.hostname === 'e-beta.sunat.gob.pe'
         ? required(env.SUNAT_SERIE_BOLETA, 'SUNAT_SERIE_BOLETA')
