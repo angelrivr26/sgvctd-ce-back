@@ -1,4 +1,4 @@
-import { compraSchema } from '../validators/compra.validator.js';
+import { compraEntradaSchema } from '../validators/compra.validator.js';
 
 export function presentComprobante(record) {
   return {
@@ -28,14 +28,17 @@ export function presentComprobante(record) {
   };
 }
 
-export function createComprobanteService(model, documentos) {
+export function createComprobanteService(model, documentos, { issuer = null } = {}) {
   return {
     async receive(input, actor) {
       // FASE 1/6: recibe y valida la compra antes de guardarla.
       // LLAMADO POR: controllers/comprobante.controller.js -> receive(), ruta POST /compras.
       // CONTINUA EN: models/comprobante.model.js -> receive(); luego el controlador responde 202.
-      const payload = compraSchema.parse(input);
-      const { record, duplicate } = await model.receive(payload, actor);
+      const payload = compraEntradaSchema.parse(input);
+      const { record, duplicate } = await model.receive(payload, actor, {
+        issuer,
+        centralizeIssuer: true,
+      });
       return { comprobante: presentComprobante(record), duplicado: duplicate };
     },
     async list(filters) {

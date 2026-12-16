@@ -30,11 +30,6 @@ Ejemplo minimo de desarrollo:
   "tipoComprobante": "BOLETA",
   "fechaPago": "2026-11-05T15:00:00-05:00",
   "moneda": "PEN",
-  "emisor": {
-    "ruc": "20000000001",
-    "razonSocial": "EMISOR DE PRUEBA",
-    "direccion": "Lima"
-  },
   "comprador": {
     "tipoDocumento": "DNI",
     "numeroDocumento": "00000001",
@@ -58,13 +53,35 @@ Ejemplo minimo de desarrollo:
 }
 ```
 
-El emisor, los importes, impuestos y afectaciones proceden del contrato de entrada. Comprobantes no
+El emisor se configura solo en Comprobantes mediante SUNAT_EMISOR_RUC,
+SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION. Boletos no necesita configurar ni enviar
+estos datos. Comprobantes guarda una copia del emisor con la compra antes de responder 202;
+el procesamiento fiscal, PDF y reintentos usan esa copia. Sin emisor configurado, una compra
+nueva que lo omita devuelve 503 EMISOR_NO_CONFIGURADO, sin persistir datos incompletos.
+
+Durante la transicion se aceptan mensajes antiguos con el bloque emisor: para compras nuevas,
+debe coincidir con el configurado, o se devuelve 409 EMISOR_NO_COINCIDE. Perfiles antiguos sin
+SUNAT_EMISOR_* siguen admitiendo su contrato completo por compatibilidad; no usar ese modo para
+las compras nuevas sin emisor. Los reenvios de compras existentes comparan los datos del mensaje
+con el snapshot original, sin sustituirlo por la configuracion actual. Omitir emisor en un
+reenvio de una compra antigua no crea otro comprobante. Cambios en los demas datos conservan
+el error 409 de idempotencia. Un emisor explicito diferente del guardado tambien produce 409.
+
+Los importes, impuestos y afectaciones siguen procediendo del contrato de entrada. Comprobantes no
 debe inventar tasas fiscales. Para factura, el comprador usa RUC de 11 digitos e incluye direccion.
 Los importes son cadenas decimales con dos posiciones.
 
 `eventoId` y `compraId` deben mantenerse estables en cada reintento. La respuesta `202` significa
 que la solicitud fue persistida. `duplicado: true` identifica el mismo contenido recibido otra vez;
 reutilizar un identificador con datos diferentes devuelve `409`.
+
+Desplegar primero Comprobantes con esta compatibilidad y los tres SUNAT_EMISOR_* configurados;
+despues actualizar Boletos y retirar COMPROBANTES_EMISOR_RUC, COMPROBANTES_EMISOR_RAZON_SOCIAL
+y COMPROBANTES_EMISOR_DIRECCION de su entorno. Reiniciar los servicios afectados. No requiere
+migracion ni cambios de datos historicos: los payloads antiguos de Boletos no se reconstruyen.
+La afectacion e impuesto de las lineas, series, firma, sendBill, Resumen Diario, documentos,
+correo y callback no cambian con esta centralizacion. Una compra pendiente de otro emisor
+sigue requiriendo su ambiente original; no se transforma al cambiar el .env.
 
 ## Consultar el resultado
 

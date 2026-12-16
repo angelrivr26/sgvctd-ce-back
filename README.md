@@ -110,7 +110,7 @@ La rama de produccion queda configurada en el mismo flujo, pero su habilitacion 
 
 ## Emisor fiscal configurado por ambiente
 
-Configure SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION juntos en el archivo de entorno seleccionado. Los valores deben coincidir con emisor del contrato de Boletos; una diferencia bloquea la preparacion del XML sin reemplazar datos. Un XML ya preparado de otro RUC tambien se bloquea antes del envio. Los tres campos vacios conservan el comportamiento anterior durante la transicion.
+Configure SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION juntos en el archivo de entorno de Comprobantes. Boletos omite emisor en compras nuevas; Comprobantes lo incorpora y congela al recibirlas. Los mensajes antiguos con emisor siguen siendo compatibles y se validan contra la configuracion para compras nuevas. Los reenvios de compras existentes conservan su snapshot original, aunque cambie el .env. Un XML preparado de otro RUC sigue bloqueado antes del envio: no se transforma al emisor nuevo. Los tres campos vacios solo conservan compatibilidad con el contrato antiguo completo; una compra nueva sin emisor ni configuracion devuelve 503.
 
 En el mismo archivo configure SUNAT_URL, SUNAT_USERNAME (RUC mas usuario SOL secundario), SUNAT_PASSWORD, SUNAT_CERTIFICATE_PATH y SUNAT_PRIVATE_KEY_PATH (archivos PEM), SUNAT_SERIE_FACTURA, SUNAT_SERIE_BOLETA y SUNAT_CODIGO_LOCAL. El correlativo sigue en la base de datos; no se reinicia cambiando la serie ni el emisor. PDF_ISSUER_NAME y PDF_ISSUER_ADDRESS solo controlan el encabezado PDF y deben mantenerse coherentes con el emisor fiscal.
 
@@ -184,9 +184,8 @@ sin coordinacion con el sistema de facturacion existente.
 
 ### 4. Coordinar el contrato con Boletos
 
-En el backend de Boletos, COMPROBANTES_EMISOR_RUC, COMPROBANTES_EMISOR_RAZON_SOCIAL y
-COMPROBANTES_EMISOR_DIRECCION deben coincidir con SUNAT_EMISOR_* de Comprobantes, incluyendo
-razon social y direccion. Las afectaciones deben provenir del contrato validado. Configurar la URL
+El emisor se configura unicamente en Comprobantes con los tres SUNAT_EMISOR__; Boletos ya no
+lee ni envia COMPROBANTES_EMISOR__. Las afectaciones deben provenir del contrato validado. Configurar la URL
 alcanzable de Comprobantes y las claves compartidas segun INTEGRACION_BOLETOS.md.
 La configuracion no transforma una compra de un emisor en una venta de otro.
 
@@ -317,7 +316,7 @@ Una validacion con otro emisor no acredita habilitacion, series ni tratamiento f
 ## Pruebas beta con identidad del emisor configurado
 
 Beta admite el RUC del emisor: no exige el RUC ficticio historico de este proyecto. Configure el
-mismo emisor en Boletos (COMPROBANTES_EMISOR__) y Comprobantes (SUNAT_EMISOR__). Para beta,
+emisor unicamente en Comprobantes (SUNAT_EMISOR_*). Para beta,
 SUNAT_USERNAME es RUC seguido de MODDATOS y SUNAT_PASSWORD es MODDATOS, segun
 https://orientacion.sunat.gob.pe/12-pautas-servicio-beta.
 El certificado local generado contiene el RUC configurado y la marca SOLO PRUEBA SUNAT BETA.

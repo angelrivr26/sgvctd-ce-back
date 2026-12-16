@@ -15,6 +15,10 @@ const identifier = z
 const text = (max) => z.string().trim().min(1).max(max);
 export const cents = (value) => BigInt(value.replace('.', ''));
 
+export const emisorSchema = z
+  .object({ ruc: z.string().regex(/^\d{11}$/), razonSocial: text(200), direccion: text(250) })
+  .strict();
+
 export const compraSchema = z
   .object({
     eventoId: z.uuid(),
@@ -25,9 +29,7 @@ export const compraSchema = z
     tipoComprobante: z.enum(['BOLETA', 'FACTURA']),
     fechaPago: z.iso.datetime({ offset: true }),
     moneda: z.literal('PEN'),
-    emisor: z
-      .object({ ruc: z.string().regex(/^\d{11}$/), razonSocial: text(200), direccion: text(250) })
-      .strict(),
+    emisor: emisorSchema,
     comprador: z
       .object({
         tipoDocumento: z.enum(['DNI', 'RUC', 'CE', 'PASAPORTE', 'OTRO']),
@@ -112,6 +114,9 @@ export const compraSchema = z
     if (money.safeParse(value.total).success && sum !== cents(value.total))
       issue(['total'], 'El total no coincide con la suma del detalle.');
   });
+
+// Contrato HTTP: emisor opcional para mensajes nuevos. El contrato interno sigue completo.
+export const compraEntradaSchema = compraSchema.safeExtend({ emisor: emisorSchema.optional() });
 
 export const listSchema = z
   .object({

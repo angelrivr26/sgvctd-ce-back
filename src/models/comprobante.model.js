@@ -5,6 +5,7 @@ import { AppError } from '../utils/errors.js';
 import { validateEmissionResult } from '../validators/resultado-emision.validator.js';
 import { applicationNow, addSeconds } from '../utils/time.js';
 import { isSunatPermissionFault } from '../utils/sunat-permission-fault.js';
+import { compraSchema } from '../validators/compra.validator.js';
 
 function validateDocumentSet(documents, templateVersion) {
   const types = documents.map((document) => document.tipo);
@@ -43,16 +44,59 @@ export function createComprobanteModel(database) {
   }
   return {
     get,
-    async receive(payload, actor = 'BOLETOS') {
+    async receive(input, actor = 'BOLETOS', { issuer = null, centralizeIssuer = false } = {}) {
       // guardar la compra una sola vez, incluso si llegan solicitudes duplicadas al mismo tiempo
       // FASE 1/6. Fin de la recepcion HTTP.
       // LLAMADO POR: services/comprobante.service.js -> receive().
       // HACE: inserta la compra. Si eventoId o compraId ya existen con el mismo contenido, devuelve la fila anterior.
       // CONTINUA EN: el controller responde 202. El worker retoma despues en claim().
-      const { eventoId, ...businessData } = payload;
-      const hash = digest(canonicalJson(businessData));
+      const { eventoId } = input;
+      const existingSql =
+        'SELECT * FROM t_comprobante WHERE "var_evento_id"=$1 OR ("var_origen"=$2 AND "var_compra_id"=$3)';
+      const existingValues = [eventoId, input.origen, input.compraId];
+      const conflict = () =>
+        new AppError(
+          409,
+          'CONFLICTO_IDEMPOTENCIA',
+          'El evento o la compra ya existe con datos diferentes.',
+        );
+      const duplicateResult = (existing) => {
+        if (existing.length !== 1 || existing[0].compra_id !== input.compraId) throw conflict();
+        const { eventoId: ignored, ...incomingData } = input;
+        if (input.emisor !== undefined) {
+          // El mensaje antiguo debe coincidir con su snapshot, incluso si cambio el .env.
+          if (existing[0].payload_hash !== digest(canonicalJson(incomingData))) throw conflict();
+        } else {
+          // La identidad fiscal no la envia Boletos: comparar el resto sin sustituir el emisor guardado.
+          const { eventoId: oldEvent, emisor: oldIssuer, ...savedData } = existing[0].payload;
+          const { emisor: omittedIssuer, ...newData } = incomingData;
+          if (canonicalJson(savedData) !== canonicalJson(newData)) throw conflict();
+        }
+        return { record: existing[0], duplicate: true };
+      };
       const now = applicationNow();
       return database.transaction(async (tx) => {
+        const previous = await tx.query(existingSql, existingValues);
+        if (previous.length) return duplicateResult(previous);
+        let payload = input;
+        if (centralizeIssuer) {
+          if (issuer && input.emisor && canonicalJson(issuer) !== canonicalJson(input.emisor))
+            throw new AppError(
+              409,
+              'EMISOR_NO_COINCIDE',
+              'El emisor recibido no coincide con SUNAT_EMISOR_* de Comprobantes.',
+            );
+          const selectedIssuer = issuer || input.emisor;
+          if (!selectedIssuer)
+            throw new AppError(
+              503,
+              'EMISOR_NO_CONFIGURADO',
+              'Configure SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION en Comprobantes.',
+            );
+          payload = compraSchema.parse({ ...input, emisor: selectedIssuer });
+        }
+        const { eventoId: storedEvent, ...businessData } = payload;
+        const hash = digest(canonicalJson(businessData));
         const inserted = await tx.query(
           `INSERT INTO t_comprobante(
              "PK_comprobante","var_evento_id","var_origen","var_compra_id","jsn_payload","var_payload_hash",
@@ -73,22 +117,7 @@ export function createComprobanteModel(database) {
           await audit(tx, inserted[0].id, 'COMPRA_RECIBIDA', actor);
           return { record: inserted[0], duplicate: false };
         }
-        const existing = await tx.query(
-          'SELECT * FROM t_comprobante WHERE "var_evento_id"=$1 OR ("var_origen"=$2 AND "var_compra_id"=$3)',
-          [eventoId, payload.origen, payload.compraId],
-        );
-        if (
-          existing.length !== 1 ||
-          existing[0].payload_hash !== hash ||
-          existing[0].compra_id !== payload.compraId
-        ) {
-          throw new AppError(
-            409,
-            'CONFLICTO_IDEMPOTENCIA',
-            'El evento o la compra ya existe con datos diferentes.',
-          );
-        }
-        return { record: existing[0], duplicate: true };
+        return duplicateResult(await tx.query(existingSql, existingValues));
       });
     },
     // CONSULTAS: list/detail no avanzan el flujo; solo presentan el estado actual.

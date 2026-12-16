@@ -35,7 +35,9 @@ export function createApplication(
     logger,
   });
   const fiscalProvider = provider ?? createSunatProvider(database, config.sunat, sunat);
-  const comprobantes = createComprobanteService(model, documentos);
+  const comprobantes = createComprobanteService(model, documentos, {
+    issuer: config.sunat?.issuer,
+  });
   const procesamiento = createProcesamientoService({
     model,
     provider: fiscalProvider,

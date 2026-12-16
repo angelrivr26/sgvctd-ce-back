@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { compraSchema } from '../validators/compra.validator.js';
+import { compraEntradaSchema } from '../validators/compra.validator.js';
 
 const json = (schema) => ({ 'application/json': { schema } });
 const errorResponses = {
@@ -23,7 +23,7 @@ export const openApiDocument = {
       panelBasic: { type: 'http', scheme: 'basic' },
     },
     schemas: {
-      Compra: z.toJSONSchema(compraSchema, { io: 'input' }),
+      Compra: z.toJSONSchema(compraEntradaSchema, { io: 'input' }),
       EstadoDocumentos: {
         type: 'string',
         enum: ['NO_HABILITADOS', 'PENDIENTES', 'GENERANDO', 'DISPONIBLES', 'ERROR'],
@@ -72,6 +72,9 @@ export const openApiDocument = {
         security: [{ integrationKey: [] }],
         requestBody: { required: true, content: json({ $ref: '#/components/schemas/Compra' }) },
         responses: {
+          503: {
+            description: 'Emisor no configurado en Comprobantes para una compra nueva sin emisor',
+          },
           202: {
             description: 'Solicitud guardada; no significa comprobante emitido',
             content: json({
