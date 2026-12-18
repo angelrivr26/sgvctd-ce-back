@@ -361,14 +361,71 @@ de afectacion o de datos comerciales sigue produciendo conflicto 409.
 
 Sin regla central, una compra nueva con afectacion omitida devuelve 503
 `AFECTACION_NO_CONFIGURADA`, sin persistirla. Con impuesto distinto de cero devuelve 422
-`AFECTACION_IMPUESTO_INCOMPATIBLE`. La nueva configuracion no admite `GRAVADO`: esta entrega
-no calcula IGV ni altera precios. El contrato antiguo completo y su fallback
+`AFECTACION_IMPUESTO_INCOMPATIBLE`. Esta variable no admite `GRAVADO`; el calculo de IGV incluido
+requiere una regla vigente en BD, descrita a continuacion. El contrato antiguo completo y su fallback
 `SUNAT_AFECTACION_POR_DEFINIR` siguen siendo compatibles e independientes.
 
 Actualizar primero Comprobantes con este receptor y su configuracion, y despues Boletos,
 retirando `COMPROBANTES_AFECTACION`. Reiniciar en ese orden. No requiere migracion ni
-actualizar datos historicos. Las reglas en BD y las tasas de operaciones gravadas quedan
-fuera de este alcance. Ver [contrato de integracion](INTEGRACION_BOLETOS.md).
+actualizar datos historicos para ese contrato anterior. Ver [contrato de integracion](INTEGRACION_BOLETOS.md).
+
+## IGV incluido: parametros existentes de Boletos (2026-12-18)
+
+El calculo y la validacion permanecen en Comprobantes. Solo lee dos registros existentes en
+sgvcboletos.t_parametros; no se modifican los proyectos de Boletos ni se crean tablas o columnas.
+El RUC del emisor se toma de SUNAT_EMISOR_RUC del .env y no se repite en los parametros.
+
+En el .env de Comprobantes:
+
+    DB_SCHEMA=comprobantes
+    BOLETOS_DB_SCHEMA=sgvcboletos
+
+Ambos esquemas deben estar en la misma base DATABASE_URL. La aplicacion requiere USAGE del
+esquema de Boletos y SELECT sobre t_parametros, sin escritura. BOLETOS_DB_SCHEMA vacio deshabilita
+la consulta y conserva SUNAT_AFECTACION. No cambia search_path ni abre otra conexion.
+
+Los dos parametros usan var_tipo=comprobantes_igv:
+
+| var_identificador  | int_valor                                               |
+| ------------------ | ------------------------------------------------------- |
+| var_igv_afectacion | 0 EXONERADO; 1 GRAVADO (aplica IGV); 2 INAFECTO.        |
+| var_igv_porcentaje | Centesimas de porcentaje: 1800 = 18.00 %, 600 = 6.00 %. |
+
+EXONERADO/INAFECTO requiere porcentaje cero; GRAVADO requiere porcentaje positivo (limite tecnico
+10000 = 100 %, que no constituye autorizacion tributaria). No se cambia el tipo int_valor.
+
+Instalacion:
+
+1. Revisar [004_parametros_tributarios.sql](sql/004_parametros_tributarios.sql) y ejecutar una
+   sola vez en la base compartida. Es un INSERT directo de ambas filas con valores iniciales
+   EXONERADO y cero. No crea objetos ni evita duplicados si se repite.
+2. Otorgar los permisos de lectura y reiniciar solo Comprobantes con BOLETOS_DB_SCHEMA configurado.
+3. Para cambios posteriores, actualizar ambos valores en una sola sentencia o transaccion.
+   No insertar otra copia. El backend los lee juntos, valida duplicados y combinaciones y no usa cache.
+4. Probar factura y boleta nuevas en beta con la tasa confirmada por Contabilidad. Las pruebas
+   automatizadas no acreditan aceptacion SUNAT en linea. No publicar credenciales del .env.
+
+La regla vigente se guarda al recibir cada compra por primera vez, antes del 202, junto al
+desglose fiscal. No se elige por fechaPago ni se conserva un historial de parametros: una compra
+que llega tarde usa los valores vigentes al recibirla. Cambiar parametros NO recalcula compras
+ya recibidas, documentos ni reintentos; estos conservan su regla e importes originales. Las reglas
+son comunes al emisor del ambiente: cambiar el RUC no modifica automaticamente la tasa.
+El campo interno vigenteDesde es opcional solo para conservar snapshots del formato anterior.
+
+Si faltan ambos registros se mantiene SUNAT_AFECTACION anterior. Un solo registro, duplicados,
+grupo incorrecto o valores incompatibles devuelve 503 PARAMETROS_TRIBUTARIOS_INVALIDOS antes de
+guardar. Si falta tabla/esquema, PARAMETROS_TRIBUTARIOS_NO_INSTALADOS; sin permisos,
+PARAMETROS_TRIBUTARIOS_SIN_PERMISO. Los otros parametros no forman parte de la consulta.
+
+Con IGV incluido, base = total / (1 + tasa), redondeada por boleto; IGV = total - base.
+Se usan enteros: 118.00 al 18 % es 100.00 + 18.00; 12.00 es 10.17 + 1.83. El total cobrado
+no aumenta. XML usa porcentaje explicito; factura, boleta, resumen y PDF usan el detalle guardado.
+configuracionTributaria y porcentajeIgv son internos, no enviados por Boletos. Los mensajes
+anteriores con afectaciones explicitas o mixtas conservan su tratamiento.
+
+Alcance: una linea por boleto, cantidad 1, precio final, sin descuentos/impuesto previo y una tasa
+por comprobante. No incluye gratuidades, tasas por ANP, notas o devoluciones. Se conservan
+sendBill, sendSummary/getStatus, firma, numeracion, correo PDF, callbacks y reservas.
 
 ## Reintento manual tras corregir permisos SUNAT
 

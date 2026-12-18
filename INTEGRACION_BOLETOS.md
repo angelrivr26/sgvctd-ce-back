@@ -99,8 +99,29 @@ No se actualizan payloads, hashes, XML o CDR historicos ni se duplican trabajos.
 
 Configurar primero SUNAT_AFECTACION en Comprobantes segun Contabilidad y desplegar el receptor
 compatible; despues desplegar Boletos y retirar COMPROBANTES_AFECTACION de su entorno.
-Reiniciar primero Comprobantes y luego Boletos. No requiere migracion. No incorpora reglas
-en BD, tasas nuevas ni calculos de IGV: requieren un desarrollo posterior.
+Reiniciar primero Comprobantes y luego Boletos. El contrato anterior no requiere migracion.
+
+### IGV incluido sin cambiar el contrato de Boletos (2026-12-18)
+
+Boletos mantiene el mensaje actual: precio final por boleto, impuesto 0.00 y total pagado,
+sin emisor ni afectacion en las compras nuevas. No envia configuracionTributaria ni porcentajeIgv;
+el receptor rechaza esos campos internos por HTTP. No requiere modificar ningun backend o panel de Boletos.
+
+Comprobantes lee solo var_igv_afectacion y var_igv_porcentaje de la tabla existente t_parametros
+en BOLETOS_DB_SCHEMA (misma DATABASE_URL). var_tipo debe ser comprobantes_igv. Afectacion:
+0 EXONERADO, 1 GRAVADO, 2 INAFECTO. Porcentaje en centesimas: 1800 equivale a 18.00 %.
+No requiere fechas ni RUC en los identificadores. No cambia los proyectos de Boletos.
+
+Al recibir por primera vez se usa la configuracion vigente y se guarda el desglose antes del 202.
+Una compra que llega tarde usa los valores de ese momento, no los de fechaPago. Los duplicados
+conservan snapshot, importes y hash sin volver a consultar; cambios comerciales mantienen 409.
+Con ambos parametros ausentes o esquema vacio conserva SUNAT_AFECTACION; parametros parciales,
+duplicados o incompatibles devuelven 503 antes de persistir. Mensajes antiguos explicitos o mixtos
+conservan su tratamiento. Los snapshots anteriores siguen admitiendo vigenteDesde opcional.
+
+004 es un INSERT directo de ambas filas, a ejecutar una sola vez. Despues actualizar ambos valores
+juntos, sin duplicarlos. No crea tablas ni columnas. Solo desplegar Comprobantes y configurar
+USAGE/SELECT para su usuario de BD. Consultar [operacion](README.md#igv-incluido-parametros-existentes-de-boletos-2026-12-18).
 
 ## Consultar el resultado
 

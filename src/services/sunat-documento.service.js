@@ -148,10 +148,15 @@ function prepareLine(item, config) {
   if (affectation !== 'GRAVADO' && tax !== 0n)
     reject('Una linea exonerada o inafecta no puede informar impuesto distinto de cero.');
 
-  const rate = (tax * 10000n + base / 2n) / base;
+  const explicitRate = item.porcentajeIgv !== undefined;
+  const rate = explicitRate ? cents(item.porcentajeIgv) : (tax * 10000n + base / 2n) / base;
   if (
     affectation === 'GRAVADO' &&
-    (rate <= 0n || rate > 10000n || (base * rate + 5000n) / 10000n !== tax)
+    (rate <= 0n ||
+      rate > 10000n ||
+      (explicitRate
+        ? ((base + tax) * 10000n + (10000n + rate) / 2n) / (10000n + rate) !== base
+        : (base * rate + 5000n) / 10000n !== tax))
   )
     reject('El impuesto informado no permite una tasa porcentual consistente.');
 

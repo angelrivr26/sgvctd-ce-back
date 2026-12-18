@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { databaseSchema } from '../database/schema.js';
+import { databaseSchema, validateBoletosSchema } from '../database/schema.js';
 import { parseSunatConfig } from './sunat.js';
 
 export function loadConfig(overrides = {}) {
@@ -43,6 +43,7 @@ export function loadConfig(overrides = {}) {
     databaseDriver: env.DB_DRIVER || 'pglite',
     databaseUrl: env.DATABASE_URL,
     databaseSchema: env.DB_SCHEMA || undefined,
+    boletosDatabaseSchema: validateBoletosSchema(env.BOLETOS_DB_SCHEMA?.trim() || ''),
     databaseSsl: env.DB_SSL === 'true',
     databasePoolMax: integer('DB_POOL_MAX', 5, 1, 30),
     databaseConnectTimeoutMs: integer('DB_CONNECT_TIMEOUT_MS', 5000, 1000, 60000),

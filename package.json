@@ -18,7 +18,7 @@
     "sunat:diagnostico": "node scripts/diagnosticar-sunat.js",
     "sunat:prevalidar": "node scripts/prevalidar-sunat.js",
     "sunat:diagnostico:prod": "node --env-file=.env.production scripts/diagnosticar-sunat.js",
-    "test": "node --test --test-concurrency=1 tests/index.test.js scripts/validar-migracion.test.js scripts/sunat-resumen.test.js scripts/emisor-centralizado.test.js scripts/afectacion-centralizada.test.js scripts/correo-pdf.test.js",
+    "test": "node --test --test-concurrency=1 tests/index.test.js scripts/validar-migracion.test.js scripts/sunat-resumen.test.js scripts/emisor-centralizado.test.js scripts/afectacion-centralizada.test.js scripts/correo-pdf.test.js scripts/igv-incluido.test.js",
     "check": "node scripts/check.js",
     "format": "prettier --write src scripts *.md *.json ../frontend-comprobantes/src ../frontend-comprobantes/tests ../frontend-comprobantes/*.json ../frontend-comprobantes/*.ts ../frontend-comprobantes/*.md",
     "format:check": "prettier --check src scripts *.md *.json ../frontend-comprobantes/src ../frontend-comprobantes/tests ../frontend-comprobantes/*.json ../frontend-comprobantes/*.ts ../frontend-comprobantes/*.md",

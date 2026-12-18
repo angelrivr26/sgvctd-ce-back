@@ -24,6 +24,7 @@ const inspectConfig = `
     diagnosticUsername: loadSunatConfig().username,
     diagnosticEndpoint: loadSunatConfig().endpoint,
     issuerName: config.pdf.issuerName,
+    boletosSchema: config.boletosDatabaseSchema,
   }));
 `;
 
@@ -51,7 +52,7 @@ try {
   ].join('\n');
   await writeFile(
     join(directory, '.env'),
-    `${common}\nNODE_ENV=development\nSUNAT_URL=https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService\nSUNAT_USERNAME=local\nPDF_ISSUER_NAME=Solo local\n`,
+    `${common}\nNODE_ENV=development\nSUNAT_URL=https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService\nSUNAT_USERNAME=local\nPDF_ISSUER_NAME=Solo local\nBOLETOS_DB_SCHEMA=sgvcboletos\n`,
   );
   await writeFile(
     join(directory, '.env.production'),
@@ -67,6 +68,7 @@ try {
     diagnosticUsername: 'local',
     diagnosticEndpoint: 'https://e-beta.sunat.gob.pe/ol-ti-itcpfegem-beta/billService',
     issuerName: 'Solo local',
+    boletosSchema: 'sgvcboletos',
   });
 
   // NODE_ENV no debe cambiar la URL ni impedir probar beta dentro de un contenedor.
@@ -92,9 +94,16 @@ try {
       diagnosticUsername: username,
       diagnosticEndpoint: 'https://e-factura.sunat.gob.pe/ol-ti-itcpfegem/billService',
       issuerName: '',
+      boletosSchema: '',
     });
   }
 
+  assert.equal(
+    JSON.parse(inspect([], { BOLETOS_DB_SCHEMA: 'boletos_test' }).stdout).boletosSchema,
+    'boletos_test',
+  );
+  for (const schema of ['a.b', 'public', 'pg_catalog', 'sgvcboletos; DROP TABLE x'])
+    assert.notEqual(inspect([], { BOLETOS_DB_SCHEMA: schema }).status, 0);
   await rm(join(directory, '.env.production'));
   assert.notEqual(inspect(['--env-file=.env.production']).status, 0);
   // Un archivo seleccionado inexistente nunca recurre al archivo local.

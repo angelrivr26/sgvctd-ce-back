@@ -38,6 +38,7 @@ export function createApplication(
   const comprobantes = createComprobanteService(model, documentos, {
     issuer: config.sunat?.issuer,
     defaultAffectation: config.sunat?.defaultAffectation,
+    boletosSchema: config.boletosDatabaseSchema,
   });
   const procesamiento = createProcesamientoService({
     model,

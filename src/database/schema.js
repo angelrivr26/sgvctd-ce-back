@@ -29,6 +29,19 @@ export function databaseSchema(config) {
 
 export const quoteSchema = (schema) => `"${schema}"`;
 
+/** Esquema externo de solo lectura; no cambia el search_path de Comprobantes. */
+export function validateBoletosSchema(value = '') {
+  if (value === '') return '';
+  if (
+    typeof value !== 'string' ||
+    !/^[a-z][a-z0-9_]{0,62}$/.test(value) ||
+    value.startsWith('pg_') ||
+    ['public', 'information_schema'].includes(value)
+  )
+    throw new Error('BOLETOS_DB_SCHEMA debe ser un esquema valido de Boletos.');
+  return value;
+}
+
 /** El DBA administra el esquema; la aplicacion solo comprueba que este completo. */
 export async function verifyDatabaseSchema(database) {
   const requiredTables = [

@@ -15,6 +15,21 @@ const identifier = z
 const text = (max) => z.string().trim().min(1).max(max);
 export const cents = (value) => BigInt(value.replace('.', ''));
 
+export const configuracionTributariaSchema = z
+  .object({
+    version: z.literal(1),
+    afectacion: z.enum(['GRAVADO', 'EXONERADO', 'INAFECTO']),
+    tasaCentesimas: z.number().int().min(0).max(10000),
+    vigenteDesde: z.iso.datetime({ offset: true }).optional(),
+    rucEmisor: z.string().regex(/^\d{11}$/),
+    precioIncluyeIgv: z.literal(true),
+  })
+  .strict()
+  .refine(
+    (rule) => (rule.afectacion === 'GRAVADO' ? rule.tasaCentesimas > 0 : rule.tasaCentesimas === 0),
+    'La tasa debe ser positiva si aplica IGV y cero si no aplica.',
+  );
+
 export const emisorSchema = z
   .object({ ruc: z.string().regex(/^\d{11}$/), razonSocial: text(200), direccion: text(250) })
   .strict();
@@ -29,6 +44,7 @@ export const compraSchema = z
     tipoComprobante: z.enum(['BOLETA', 'FACTURA']),
     fechaPago: z.iso.datetime({ offset: true }),
     moneda: z.literal('PEN'),
+    configuracionTributaria: configuracionTributariaSchema.optional(),
     emisor: emisorSchema,
     comprador: z
       .object({
@@ -52,6 +68,7 @@ export const compraSchema = z
             precioUnitario: money,
             descuento: money,
             impuesto: money,
+            porcentajeIgv: money.optional(),
             total: money,
             afectacion: z.enum(['POR_DEFINIR', 'GRAVADO', 'EXONERADO', 'INAFECTO', 'GRATUITO']),
           })
@@ -118,8 +135,10 @@ export const compraSchema = z
 // Contrato HTTP: el receptor completa emisor y afectacion. El contrato fiscal interno sigue completo.
 const detalleEntradaSchema = compraSchema.shape.detalle.element.extend({
   afectacion: compraSchema.shape.detalle.element.shape.afectacion.optional(),
+  porcentajeIgv: z.never().optional(),
 });
 export const compraEntradaSchema = compraSchema.safeExtend({
+  configuracionTributaria: z.never().optional(),
   emisor: emisorSchema.optional(),
   detalle: z.array(detalleEntradaSchema).min(1).max(200),
 });

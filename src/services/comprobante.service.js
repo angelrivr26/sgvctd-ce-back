@@ -31,7 +31,7 @@ export function presentComprobante(record) {
 export function createComprobanteService(
   model,
   documentos,
-  { issuer = null, defaultAffectation = '' } = {},
+  { issuer = null, defaultAffectation = '', boletosSchema = '' } = {},
 ) {
   return {
     async receive(input, actor) {
@@ -43,6 +43,7 @@ export function createComprobanteService(
         issuer,
         centralizeIssuer: true,
         defaultAffectation,
+        boletosSchema,
       });
       return { comprobante: presentComprobante(record), duplicado: duplicate };
     },

@@ -6,6 +6,11 @@ import { validateEmissionResult } from '../validators/resultado-emision.validato
 import { applicationNow, addSeconds } from '../utils/time.js';
 import { isSunatPermissionFault } from '../utils/sunat-permission-fault.js';
 import { compraSchema } from '../validators/compra.validator.js';
+import {
+  desglosarIgvIncluido,
+  entradaComercialGuardada,
+  obtenerReglaTributaria,
+} from '../services/igv-incluido.service.js';
 
 function validateDocumentSet(documents, templateVersion) {
   const types = documents.map((document) => document.tipo);
@@ -47,7 +52,7 @@ export function createComprobanteModel(database) {
     async receive(
       input,
       actor = 'BOLETOS',
-      { issuer = null, centralizeIssuer = false, defaultAffectation = '' } = {},
+      { issuer = null, centralizeIssuer = false, defaultAffectation = '', boletosSchema = '' } = {},
     ) {
       // guardar la compra una sola vez, incluso si llegan solicitudes duplicadas al mismo tiempo
       // FASE 1/6. Fin de la recepcion HTTP.
@@ -73,7 +78,9 @@ export function createComprobanteModel(database) {
           if (existing[0].payload_hash !== digest(canonicalJson(incomingData))) throw conflict();
         } else {
           // Omitir datos fiscales centralizados no cambia el snapshot ni consulta la regla actual.
-          const { eventoId: oldEvent, ...savedData } = existing[0].payload;
+          const { eventoId: oldEvent, ...savedData } = entradaComercialGuardada(
+            existing[0].payload,
+          );
           if (input.emisor === undefined) delete savedData.emisor;
           const { emisor: ignoredIssuer, ...withoutIssuer } = incomingData;
           const newData = input.emisor === undefined ? withoutIssuer : incomingData;
@@ -106,7 +113,13 @@ export function createComprobanteModel(database) {
               'EMISOR_NO_CONFIGURADO',
               'Configure SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION en Comprobantes.',
             );
-          const detalle = input.detalle.map((line) => {
+          // El contrato comercial actual omite afectacion en todas las lineas.
+          // Los mensajes antiguos explicitos o mixtos conservan su tratamiento anterior.
+          if (input.detalle.every((line) => line.afectacion === undefined)) {
+            const rule = await obtenerReglaTributaria(tx, selectedIssuer.ruc, boletosSchema);
+            payload = desglosarIgvIncluido(input, rule);
+          }
+          const detalle = payload.detalle.map((line) => {
             // Mensajes antiguos conservan su afectacion; solo resolver campos omitidos en compras nuevas.
             if (line.afectacion !== undefined) return line;
             if (!['EXONERADO', 'INAFECTO'].includes(defaultAffectation))
@@ -123,7 +136,7 @@ export function createComprobanteModel(database) {
               );
             return { ...line, afectacion: defaultAffectation };
           });
-          payload = compraSchema.parse({ ...input, emisor: selectedIssuer, detalle });
+          payload = compraSchema.parse({ ...payload, emisor: selectedIssuer, detalle });
         }
         const { eventoId: storedEvent, ...businessData } = payload;
         const hash = digest(canonicalJson(businessData));
