@@ -1,9 +1,9 @@
 # Backend de comprobantes SERNANP
 
-Backend asincrono de desarrollo para recibir compras pagadas desde Boletos, procesarlas contra
-SUNAT beta, generar PDF/XML/CDR y devolver el resultado. Existe un solo flujo tecnico;
-El archivo de entorno seleccionado aporta la configuracion. Esta entrega no acredita emision
-productiva ni documentos fiscalmente validos.
+Backend asincrono para recibir compras pagadas desde Boletos, procesarlas contra SUNAT,
+generar PDF/XML/CDR y devolver el resultado. El archivo de entorno seleccionado configura
+beta o produccion. Se han validado operaciones de factura y boleta con EDM; esto no acredita
+la habilitacion tributaria ni la configuracion institucional de SERNANP.
 
 ## Preparacion
 
@@ -26,6 +26,10 @@ npm run dev
 `npm run dev` inicia la API y, cuando `WORKERS_ENABLED=true`, tambien los workers. No ejecute al
 mismo tiempo un worker local y otro desplegado sobre la misma base. `npm run worker` se usa solo en
 un ambiente controlado con PostgreSQL.
+
+El correo de factura y boleta adjunta unicamente el PDF, tanto en envios como en reenvios.
+XML y CDR se conservan para consulta y descarga en el sistema. La captura local registra solo
+el PDF como adjunto previsto.
 
 Docker Compose carga `.env` por defecto. Para desarrollo use `MAIL_MODE=capture`; para envio
 real configure `MAIL_MODE=smtp` y todas las variables `SMTP_*` en ese mismo archivo. Si SMTP no
@@ -63,7 +67,7 @@ consulta protegida; al recargar la pagina debe ingresar nuevamente. Use HTTPS fu
 La precedencia es: valores proporcionados por las pruebas, entorno del proceso y archivo seleccionado.
 SUNAT requiere ambiente, URL, usuario, clave, series y codigo de local explicitos; si falta alguno,
 el arranque indica el nombre de la variable. Solo los ajustes tecnicos, como el timeout, conservan
-valores predeterminados. `.env` es local y no se versiona: debe provisionarse antes de iniciar cada
+valores predeterminados. `.env` es configuracion local y no debe versionarse: debe provisionarse antes de iniciar cada
 despliegue. Si cambia, reinicie el proceso; en Docker Compose, recree el contenedor para cargarlo.
 
 ## Archivo separado para produccion
@@ -71,7 +75,9 @@ despliegue. Si cambia, reinicie el proceso; en Docker Compose, recree el contene
 Local usa `.env`. Produccion usa directamente `.env.production`, que debe provisionarse en
 cada servidor. Complete alli la conexion PostgreSQL, origen del frontend, credenciales, series,
 certificados, correo y callback con los datos de ese ambiente. Ambos archivos operativos
-estan excluidos de Git. `.env.example` se conserva como plantilla vacia para desarrollo.
+deben mantenerse fuera de los cambios publicados. Verifique `git ls-files .env .env.production`:
+una regla de exclusion no retira archivos que ya estaban versionados. `.env.example` se conserva
+como plantilla vacia para desarrollo.
 
 `.env.production` incluye `COMPROBANTES_ENV_FILE=.env.production`: Compose y los cargadores de
 configuracion usan ese archivo, sin completar campos ausentes desde `.env`. Las variables ya
@@ -106,7 +112,17 @@ para documentos. Esos recursos deben provisionarse en el servidor antes de inici
 
 ## Limites que el equipo de despliegue debe conocer
 
-La rama de produccion queda configurada en el mismo flujo, pero su habilitacion requiere credenciales/certificado institucionales, series autorizadas y validacion contable de afectaciones. Este repositorio no realiza esas aprobaciones por si solo. El correo todavía se captura en `MAIL_DIRECTORY` y los documentos se guardan en disco local; antes de escalar horizontalmente deben conectarse SMTP y almacenamiento compartido. No se ha realizado un envio a SUNAT produccion desde esta entrega.
+La habilitacion institucional requiere credenciales/certificado, series y validacion contable de afectaciones. Este repositorio no realiza esas aprobaciones. Existen validaciones productivas con EDM registradas en BITACORA. El correo usa `MAIL_MODE=capture` o `smtp` segun configuracion; los documentos se guardan en disco local y requieren almacenamiento compartido antes de escalar horizontalmente.
+
+## Pruebas locales y recuperacion
+
+- Si se comparte la BD con el servidor, deshabilitar alli la integracion de Boletos (`COMPROBANTES_ENABLED=false`) y los workers de Comprobantes (`WORKERS_ENABLED=false`), y reiniciar ambos procesos remotos. En localhost habilitar los procesos que realizaran la prueba. Cerrar el navegador o desconectar la VPN no detiene los workers del servidor; conservar la VPN si permite acceder a la BD.
+- Reiniciar los backends despues de modificar sus archivos de entorno. Para cambiar de beta a produccion revisar URL, usuario, clave, certificado y clave privada del ambiente; cambiar solo la URL no completa la configuracion.
+- Un comprobante PENDIENTE depende del worker y de su proximo intento; el boton Reintentar procesamiento corresponde a estados recuperables de REQUIERE_ATENCION. Revisar el error antes de reintentar. Con ticket de Resumen Diario persistido se consulta ese mismo ticket; no se genera otro envio por el reintento.
+- Un HTTP 401 con HTML al consultar `getStatus` en beta puede ser una incidencia del servicio, distinta de un rechazo fiscal. Conservar el ticket y consultar nuevamente mediante el flujo existente. Un error ENOENT de certificado exige revisar la ruta en el proceso que tomo el trabajo, incluido el servidor si comparte la BD.
+- Para correo real completar `MAIL_MODE=smtp` y `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`. Cambiar desde captura y reiniciar no reenvia entregas anteriores CAPTURADO_PRUEBA; usar Reenviar correo. El correo adjunta solo PDF; XML y CDR siguen disponibles en el sistema.
+
+Antes de publicar, revisar los archivos seleccionados: excluir `.env`, `.env.production`, `.local`, certificados y claves privadas. Incluir los scripts nuevos de pruebas y las plantillas sin secretos. La bitacora distingue pruebas automatizadas, operaciones observadas y limites pendientes.
 
 ## Emisor fiscal configurado por ambiente
 
@@ -185,7 +201,7 @@ sin coordinacion con el sistema de facturacion existente.
 ### 4. Coordinar el contrato con Boletos
 
 El emisor se configura unicamente en Comprobantes con los tres SUNAT_EMISOR__; Boletos ya no
-lee ni envia COMPROBANTES_EMISOR__. Las afectaciones deben provenir del contrato validado. Configurar la URL
+lee ni envia COMPROBANTES_EMISOR__. La afectacion omitida se incorpora desde SUNAT_AFECTACION al recibir la compra. Configurar la URL
 alcanzable de Comprobantes y las claves compartidas segun INTEGRACION_BOLETOS.md.
 La configuracion no transforma una compra de un emisor en una venta de otro.
 
@@ -328,7 +344,31 @@ El cambio de ambiente requiere URL, usuario, clave y certificado del ambiente co
 revision de cola y numeracion, y reglas tributarias confirmadas. Una CDR beta aceptada acredita
 el resultado de esa prueba y no la habilitacion productiva. No cambie payloads historicos para
 reintentar: use una compra nueva y preserve la evidencia anterior. EXONERADO/INAFECTO/GRAVADO
-siguen siendo datos del contrato; el nombre del emisor no determina la afectacion.
+siguen requiriendo validacion contable; el nombre del emisor no determina la afectacion.
+
+## Afectacion centralizada para compras nuevas
+
+Configurar `SUNAT_AFECTACION=EXONERADO` o `INAFECTO` en Comprobantes, segun la regla
+confirmada. Boletos ya no lee `COMPROBANTES_AFECTACION` y omite el campo por linea.
+La recepcion completa unicamente las afectaciones omitidas y guarda la compra fiscal
+completa antes del 202. Se conservan precio, cantidad, descuento, impuesto cero y total.
+Los mismos importes y reglas generan el mismo XML de factura, boleta y Resumen Diario.
+
+Los mensajes antiguos con afectacion explicita conservan sus valores, incluso en lineas
+mixtas; no se convierten a la regla actual. Los reenvios reutilizan el snapshot y hash
+originales. Un dato fiscal omitido en un reenvio no causa duplicados; un cambio explicito
+de afectacion o de datos comerciales sigue produciendo conflicto 409.
+
+Sin regla central, una compra nueva con afectacion omitida devuelve 503
+`AFECTACION_NO_CONFIGURADA`, sin persistirla. Con impuesto distinto de cero devuelve 422
+`AFECTACION_IMPUESTO_INCOMPATIBLE`. La nueva configuracion no admite `GRAVADO`: esta entrega
+no calcula IGV ni altera precios. El contrato antiguo completo y su fallback
+`SUNAT_AFECTACION_POR_DEFINIR` siguen siendo compatibles e independientes.
+
+Actualizar primero Comprobantes con este receptor y su configuracion, y despues Boletos,
+retirando `COMPROBANTES_AFECTACION`. Reiniciar en ese orden. No requiere migracion ni
+actualizar datos historicos. Las reglas en BD y las tasas de operaciones gravadas quedan
+fuera de este alcance. Ver [contrato de integracion](INTEGRACION_BOLETOS.md).
 
 ## Reintento manual tras corregir permisos SUNAT
 

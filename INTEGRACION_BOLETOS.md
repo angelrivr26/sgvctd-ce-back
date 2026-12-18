@@ -45,8 +45,7 @@ Ejemplo minimo de desarrollo:
       "precioUnitario": "30.00",
       "descuento": "0.00",
       "impuesto": "0.00",
-      "total": "30.00",
-      "afectacion": "EXONERADO"
+      "total": "30.00"
     }
   ],
   "total": "30.00"
@@ -67,7 +66,7 @@ con el snapshot original, sin sustituirlo por la configuracion actual. Omitir em
 reenvio de una compra antigua no crea otro comprobante. Cambios en los demas datos conservan
 el error 409 de idempotencia. Un emisor explicito diferente del guardado tambien produce 409.
 
-Los importes, impuestos y afectaciones siguen procediendo del contrato de entrada. Comprobantes no
+Los importes e impuestos siguen procediendo del contrato de entrada. Comprobantes no
 debe inventar tasas fiscales. Para factura, el comprador usa RUC de 11 digitos e incluye direccion.
 Los importes son cadenas decimales con dos posiciones.
 
@@ -79,9 +78,29 @@ Desplegar primero Comprobantes con esta compatibilidad y los tres SUNAT_EMISOR_*
 despues actualizar Boletos y retirar COMPROBANTES_EMISOR_RUC, COMPROBANTES_EMISOR_RAZON_SOCIAL
 y COMPROBANTES_EMISOR_DIRECCION de su entorno. Reiniciar los servicios afectados. No requiere
 migracion ni cambios de datos historicos: los payloads antiguos de Boletos no se reconstruyen.
-La afectacion e impuesto de las lineas, series, firma, sendBill, Resumen Diario, documentos,
+Los importes e impuestos de las lineas, series, firma, sendBill, Resumen Diario, documentos,
 correo y callback no cambian con esta centralizacion. Una compra pendiente de otro emisor
 sigue requiriendo su ambiente original; no se transforma al cambiar el .env.
+
+### Afectacion centralizada (2026-12-16)
+
+Boletos ya no lee COMPROBANTES_AFECTACION y omite afectacion en las lineas nuevas.
+Comprobantes usa SUNAT_AFECTACION=EXONERADO o INAFECTO exclusivamente para los campos
+omitidos, con impuesto cero, y guarda la regla junto a la compra antes del 202. Falta de
+regla devuelve 503 AFECTACION_NO_CONFIGURADA; impuesto no cero con afectacion omitida
+devuelve 422 AFECTACION_IMPUESTO_INCOMPATIBLE. No se cambian precios, descuentos ni total pagado.
+
+Los mensajes antiguos con afectacion explicita conservan sus valores (incluidos GRAVADO
+y POR_DEFINIR del contrato previo); no se sobreescriben con la regla central. El fallback
+historico SUNAT_AFECTACION_POR_DEFINIR sigue independiente y no se cambia con este ajuste.
+En reenvios, los campos fiscales omitidos se comparan usando los demas datos del snapshot,
+sin consultar la regla vigente. Los campos explicitos diferentes siguen produciendo 409.
+No se actualizan payloads, hashes, XML o CDR historicos ni se duplican trabajos.
+
+Configurar primero SUNAT_AFECTACION en Comprobantes segun Contabilidad y desplegar el receptor
+compatible; despues desplegar Boletos y retirar COMPROBANTES_AFECTACION de su entorno.
+Reiniciar primero Comprobantes y luego Boletos. No requiere migracion. No incorpora reglas
+en BD, tasas nuevas ni calculos de IGV: requieren un desarrollo posterior.
 
 ## Consultar el resultado
 

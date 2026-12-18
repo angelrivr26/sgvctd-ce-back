@@ -28,7 +28,11 @@ export function presentComprobante(record) {
   };
 }
 
-export function createComprobanteService(model, documentos, { issuer = null } = {}) {
+export function createComprobanteService(
+  model,
+  documentos,
+  { issuer = null, defaultAffectation = '' } = {},
+) {
   return {
     async receive(input, actor) {
       // FASE 1/6: recibe y valida la compra antes de guardarla.
@@ -38,6 +42,7 @@ export function createComprobanteService(model, documentos, { issuer = null } = 
       const { record, duplicate } = await model.receive(payload, actor, {
         issuer,
         centralizeIssuer: true,
+        defaultAffectation,
       });
       return { comprobante: presentComprobante(record), duplicado: duplicate };
     },

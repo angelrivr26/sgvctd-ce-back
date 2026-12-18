@@ -44,7 +44,11 @@ export function createComprobanteModel(database) {
   }
   return {
     get,
-    async receive(input, actor = 'BOLETOS', { issuer = null, centralizeIssuer = false } = {}) {
+    async receive(
+      input,
+      actor = 'BOLETOS',
+      { issuer = null, centralizeIssuer = false, defaultAffectation = '' } = {},
+    ) {
       // guardar la compra una sola vez, incluso si llegan solicitudes duplicadas al mismo tiempo
       // FASE 1/6. Fin de la recepcion HTTP.
       // LLAMADO POR: services/comprobante.service.js -> receive().
@@ -63,13 +67,22 @@ export function createComprobanteModel(database) {
       const duplicateResult = (existing) => {
         if (existing.length !== 1 || existing[0].compra_id !== input.compraId) throw conflict();
         const { eventoId: ignored, ...incomingData } = input;
-        if (input.emisor !== undefined) {
+        const omittedAffectation = input.detalle?.some((line) => line.afectacion === undefined);
+        if (input.emisor !== undefined && !omittedAffectation) {
           // El mensaje antiguo debe coincidir con su snapshot, incluso si cambio el .env.
           if (existing[0].payload_hash !== digest(canonicalJson(incomingData))) throw conflict();
         } else {
-          // La identidad fiscal no la envia Boletos: comparar el resto sin sustituir el emisor guardado.
-          const { eventoId: oldEvent, emisor: oldIssuer, ...savedData } = existing[0].payload;
-          const { emisor: omittedIssuer, ...newData } = incomingData;
+          // Omitir datos fiscales centralizados no cambia el snapshot ni consulta la regla actual.
+          const { eventoId: oldEvent, ...savedData } = existing[0].payload;
+          if (input.emisor === undefined) delete savedData.emisor;
+          const { emisor: ignoredIssuer, ...withoutIssuer } = incomingData;
+          const newData = input.emisor === undefined ? withoutIssuer : incomingData;
+          if (omittedAffectation)
+            savedData.detalle = savedData.detalle.map((line, index) => {
+              if (input.detalle[index]?.afectacion !== undefined) return line;
+              const { afectacion: ignoredAffectation, ...commercialLine } = line;
+              return commercialLine;
+            });
           if (canonicalJson(savedData) !== canonicalJson(newData)) throw conflict();
         }
         return { record: existing[0], duplicate: true };
@@ -93,7 +106,24 @@ export function createComprobanteModel(database) {
               'EMISOR_NO_CONFIGURADO',
               'Configure SUNAT_EMISOR_RUC, SUNAT_EMISOR_RAZON_SOCIAL y SUNAT_EMISOR_DIRECCION en Comprobantes.',
             );
-          payload = compraSchema.parse({ ...input, emisor: selectedIssuer });
+          const detalle = input.detalle.map((line) => {
+            // Mensajes antiguos conservan su afectacion; solo resolver campos omitidos en compras nuevas.
+            if (line.afectacion !== undefined) return line;
+            if (!['EXONERADO', 'INAFECTO'].includes(defaultAffectation))
+              throw new AppError(
+                503,
+                'AFECTACION_NO_CONFIGURADA',
+                'Configure SUNAT_AFECTACION en Comprobantes como EXONERADO o INAFECTO.',
+              );
+            if (line.impuesto !== '0.00')
+              throw new AppError(
+                422,
+                'AFECTACION_IMPUESTO_INCOMPATIBLE',
+                'La afectacion centralizada de este contrato requiere impuesto cero.',
+              );
+            return { ...line, afectacion: defaultAffectation };
+          });
+          payload = compraSchema.parse({ ...input, emisor: selectedIssuer, detalle });
         }
         const { eventoId: storedEvent, ...businessData } = payload;
         const hash = digest(canonicalJson(businessData));

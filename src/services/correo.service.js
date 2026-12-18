@@ -43,11 +43,13 @@ export function createCorreoService(config, { createTransport = nodemailer.creat
   function message(detail) {
     const documentNumber = `${detail.serie}-${detail.numero}`;
     const type = detail.tipoComprobante.toLowerCase();
-    const attachments = detail.documentos.map((document) => ({
-      filename: `${type}-${documentNumber}.${document.tipo.toLowerCase()}`,
-      content: document.contenido,
-      contentType: document.tipo === 'PDF' ? 'application/pdf' : 'application/xml',
-    }));
+    const attachments = detail.documentos
+      .filter((document) => document.tipo === 'PDF')
+      .map((document) => ({
+        filename: `${type}-${documentNumber}.${document.tipo.toLowerCase()}`,
+        content: document.contenido,
+        contentType: 'application/pdf',
+      }));
     return {
       to: detail.comprador.correo,
       subject: `${detail.tipoComprobante} electronica ${documentNumber}`,
@@ -66,7 +68,7 @@ export function createCorreoService(config, { createTransport = nodemailer.creat
     async send(job, detail) {
       // FASE 5/6, entrega de correo independiente de la emision fiscal.
       // LLAMADO POR: entrega.service.js -> process(), cuando el trabajo es tipo CORREO.
-      // HACE: captura un JSON en modo capture o envia PDF/XML en modo smtp.
+      // HACE: captura un JSON en modo capture o envia solo PDF en modo smtp.
       // CONTINUA EN: entrega.model.js -> complete(), con el estado devuelto.
       const mail = message(detail);
       if (mode === 'capture') {
@@ -78,9 +80,9 @@ export function createCorreoService(config, { createTransport = nodemailer.creat
           destinatario: mail.to,
           asunto: mail.subject,
           mensaje: 'El adaptador de correo captura la entrega localmente; no se envio correo real.',
-          documentos: detail.documentos.map((document) => ({
-            tipo: document.tipo,
-            bytes: document.contenido.length,
+          documentos: mail.attachments.map((attachment) => ({
+            tipo: 'PDF',
+            bytes: attachment.content.length,
           })),
         };
         await writeFile(`${path}.tmp`, JSON.stringify(content, null, 2));

@@ -73,7 +73,7 @@ export const openApiDocument = {
         requestBody: { required: true, content: json({ $ref: '#/components/schemas/Compra' }) },
         responses: {
           503: {
-            description: 'Emisor no configurado en Comprobantes para una compra nueva sin emisor',
+            description: 'Emisor o afectacion sin configurar en Comprobantes para una compra nueva',
           },
           202: {
             description: 'Solicitud guardada; no significa comprobante emitido',

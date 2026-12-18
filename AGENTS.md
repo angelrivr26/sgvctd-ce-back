@@ -4,7 +4,7 @@
 - Toda modificacion de backend-comprobantes o frontend-comprobantes debe registrar alcance, motivo, validacion y limitaciones en backend-comprobantes/BITACORA.md en el mismo cambio.
 - No modificar los proyectos existentes de Boletos sin una tarea especifica. Integrarse mediante contratos HTTP versionados.
 - El proveedor fiscal inicial es un simulador. No declarar emision SUNAT real ni documentos fiscalmente validos.
-- El emisor de compras nuevas se configura en Comprobantes (SUNAT_EMISOR_*) y se congela al recibirlas. Mantener compatibilidad con mensajes antiguos y snapshots historicos. Las reglas contables provienen del contrato de entrada; no inferir tasas fiscales.
+- El emisor (SUNAT_EMISOR_*) y la afectacion omitida en compras nuevas (SUNAT_AFECTACION, solo EXONERADO/INAFECTO con impuesto cero) se configuran en Comprobantes y se congelan al recibirlas. Mantener compatibilidad con mensajes antiguos y snapshots historicos. No inferir tasas fiscales ni recalcular importes.
 - Mantener separados recepcion, emision, documentos, correo y notificacion a Boletos.
 - Guardar trabajos antes de responder que fueron recibidos. Idempotencia, reservas con vencimiento y reintentos deben conservarse.
 - No mantener transacciones de BD durante llamadas de red o generacion de archivos.

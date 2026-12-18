@@ -146,14 +146,14 @@ test('concurrencia de mensajes nuevos y antiguos crea una sola compra sin cambia
 });
 
 for (const type of ['FACTURA', 'BOLETA'])
-  test(`${type}: compra sin emisor conserva procesamiento, documentos, correo y callback`, async (t) => {
+  test(`${type}: compra sin emisor ni afectacion conserva procesamiento, documentos, correo y callback`, async (t) => {
     const f = await fixture(t);
     const directory = await mkdtemp(join(tmpdir(), 'emisor-centralizado-'));
     t.after(() => rm(directory, { recursive: true, force: true }));
     let emissions = 0,
       snapshot;
     const config = {
-      sunat: { environment: 'beta', issuer },
+      sunat: { environment: 'beta', issuer, defaultAffectation: 'EXONERADO' },
       documentDirectory: join(directory, 'docs'),
       mailMode: 'capture',
       mailDirectory: join(directory, 'mail'),
@@ -213,10 +213,12 @@ for (const type of ['FACTURA', 'BOLETA'])
           }
         : {}),
     });
+    data.detalle = data.detalle.map(({ afectacion, ...line }) => line);
     const received = await application.comprobantes.receive(data, 'TEST');
     await application.worker.tick();
     const detail = await application.comprobantes.detail(received.comprobante.id);
     assert.deepEqual(snapshot.emisor, issuer);
+    assert.equal(snapshot.detalle[0].afectacion, 'EXONERADO');
     assert.equal(detail.estado, 'PROCESADO');
     assert.equal(detail.estadoFiscal, 'ACEPTADO');
     assert.equal(detail.estadoDocumentos, 'DISPONIBLES');

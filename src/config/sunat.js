@@ -52,6 +52,7 @@ export function parseSunatConfig(env = {}) {
         : env.SUNAT_SERIE_BOLETA?.trim() || '',
     localCode: required(env.SUNAT_CODIGO_LOCAL, 'SUNAT_CODIGO_LOCAL'),
     undefinedTax: env.SUNAT_AFECTACION_POR_DEFINIR || '',
+    defaultAffectation: env.SUNAT_AFECTACION?.trim() || '',
   };
 
   if (!/^F[A-Z0-9]{3}$/.test(config.invoiceSeries))
@@ -62,6 +63,10 @@ export function parseSunatConfig(env = {}) {
     throw new Error('SUNAT_CODIGO_LOCAL debe contener cuatro digitos.');
   if (!['', 'EXONERADO', 'INAFECTO'].includes(config.undefinedTax))
     throw new Error('SUNAT_AFECTACION_POR_DEFINIR debe ser EXONERADO, INAFECTO o vacio.');
+  if (!['', 'EXONERADO', 'INAFECTO'].includes(config.defaultAffectation))
+    throw new Error(
+      'SUNAT_AFECTACION debe ser EXONERADO, INAFECTO o vacio; GRAVADO requiere definir el calculo del impuesto.',
+    );
   return Object.freeze(config);
 }
 

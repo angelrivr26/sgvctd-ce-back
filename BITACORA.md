@@ -1032,3 +1032,34 @@ Cada cambio en `backend-comprobantes/` o `frontend-comprobantes/` debe actualiza
 - **Validacion:** npm test: 59 pruebas aprobadas, incluidas 7 nuevas de recepcion centralizada, concurrencia, snapshot, compatibilidad y circuitos controlados de factura/boleta con documentos y entregas; npm run check: 66 archivos, configuracion y precedencia correctas. Boletos: 3 pruebas nuevas aprobadas. Todas aisladas, sin emitir comprobantes ni enviar correos reales o consultar la BD compartida.
 - **Limitacion previa:** npm run test:comprobantes de Boletos no inicia: tests/comprobantes-integracion.test.js importa src/models/comprobante-integracion.model.js, eliminado antes de este cambio. No se restaura codigo antiguo ni se oculta la falla. Las pruebas nuevas usan el servicio actual y dependencias inyectadas.
 - **Operacion:** desplegar primero Comprobantes con SUNAT_EMISOR_* completo y despues Boletos. Se quitaron solo los tres COMPROBANTES_EMISOR_* del .env activo local de Boletos con respaldo local previo. No se tocaron credenciales, URL ni el entorno de Comprobantes; no se reiniciaron servicios. Contrato, OpenAPI, README e instrucciones de mantenimiento actualizados.
+
+## 2026-12-16 - Afectacion centralizada en la recepcion de Comprobantes
+
+- **Alcance:** nueva variable SUNAT_AFECTACION (EXONERADO/INAFECTO o vacio); contrato HTTP admite omitir afectacion en detalle. El contrato fiscal interno sigue exigiendola. Comprobantes completa solo campos omitidos y persiste una copia antes de confirmar recepcion. Configuracion invalida GRAVADO bloqueada para este nuevo parametro; no se implementan tasas ni reglas en BD.
+- **Preservacion:** mensajes antiguos con afectacion explicita conservan su regla e impuesto; no se sobreescriben, incluidos GRAVADO y POR_DEFINIR del contrato previo. SUNAT_AFECTACION_POR_DEFINIR sigue independiente. Los precios, cantidades, descuentos, totales y el impuesto cero actual no cambian. No se toca sendBill, SummaryDocuments, firma, ticket, numeracion, generacion documental, correo o callback.
+- **Idempotencia:** una compra existente se resuelve antes de leer la regla actual; la comparacion omite unicamente los campos fiscales que el mensaje nuevo no envia, por linea. Campos explicitos distintos y cambios comerciales mantienen 409. No se modifican payloads ni hashes historicos. Concurrencia conserva ON CONFLICT y relee el ganador.
+- **Fallos controlados:** sin regla para una compra nueva que omite afectacion, 503 AFECTACION_NO_CONFIGURADA sin persistencia. Impuesto no cero con afectacion omitida, 422 AFECTACION_IMPUESTO_INCOMPATIBLE; no se convierte silenciosamente en cero.
+- **Operacion local:** transferida la regla EXONERADO desde backend-externo/.env a SUNAT_AFECTACION en backend-comprobantes/.env, con respaldo local previo de ambos archivos. Otras variables, URL y credenciales conservadas. No se reinician servicios, modifican datos ni se emiten comprobantes/correos durante el ajuste. Desplegar/reiniciar primero Comprobantes y despues Boletos. No requiere migracion.
+- **Validacion nueva:** 8 pruebas aisladas de configuracion, reglas omitidas/explicitas/mixtas, rechazo de impuesto no cero, historial/hash, concurrencia y equivalencia exacta de XML de factura, boleta y resumen antes/despues. Circuitos de factura/boleta actualizados para entrada sin emisor ni afectacion. Suite historica de Boletos sigue limitada por imports de archivos eliminados previamente, segun registro anterior.
+
+- **Resultado final:** npm test: 67 pruebas aprobadas; npm run check: sintaxis de 67 archivos y configuracion/precedencia correctas. Boletos: 3 pruebas nuevas aprobadas. Equivalencia exacta de XML de factura, boleta y resumen comprobada con EXONERADO e INAFECTO. Sin envios SUNAT ni correos reales y sin cambios en BD.
+
+## 2026-12-17 - Remitente SMTP local de Comprobantes
+
+- Alcance: completar SMTP_FROM en .env activo con la cuenta SMTP_USER ya configurada y nombre SERNANP, con respaldo local previo. No se cambia codigo, destinatarios, credenciales, modo ni puerto.
+- Motivo: MAIL_MODE=smtp y credenciales copiadas de Boletos, pero SMTP_FROM vacio causa SMTP_CONFIG_INCOMPLETA. La entrega anterior 58098 permanece CAPTURADO_PRUEBA y no se reenvia por reinicio.
+- Validacion: se verifica configuracion y autenticacion SMTP sin enviar mensajes. No se reencola correo ni se reemite comprobante; el usuario debe reiniciar y usar Reenviar correo para probar la entrega existente.
+
+## 2026-12-17 - Correo de comprobantes con PDF como unico adjunto
+
+- Alcance: filtrar los adjuntos SMTP a PDF tanto en factura como en boleta; captura local refleja el mismo conjunto. Se conserva destinatario, asunto, cuerpo, transporte y reenvio.
+- Motivo: solicitud del usuario de recibir exclusivamente el PDF por correo. XML y CDR siguen generandose, almacenados y disponibles para descarga; no se altera emision fiscal, documentos, callback ni entregas historicas. No se modifican Boletos ni .env.
+- Validacion: pruebas aisladas de factura/boleta con origen PDF/XML/CDR, adjunto unico PDF y captura local; se verifica que la lista original no se modifica. Sin correos reales ni reenvios durante la validacion. Requiere reiniciar Comprobantes para aplicar en proximos envios y reenvios.
+
+- **Resultado:** 71 pruebas aprobadas, incluidas cuatro verificaciones de adjunto unico para factura/boleta en SMTP/capture; formato y diff sin errores. Sin envios reales ni reenvios automaticos durante las pruebas.
+
+## 2026-12-17 - Revision documental previa a publicar
+
+- Alcance: README actualizado para distinguir las operaciones validadas con EDM de la habilitacion institucional pendiente de SERNANP. Se retiran afirmaciones vigentes que describian exclusivamente simulacion o captura de correo.
+- Operacion: documentados los dos controles de procesos remotos al probar con BD compartida, reinicio tras cambiar entorno, perfiles beta/produccion, recuperacion con ticket existente, errores de certificado y correo capturado frente a SMTP. El usuario confirmo procesamiento y recepcion del correo; el ultimo ajuste de PDF unico conserva su validacion automatizada de 71 pruebas y requiere reinicio para aplicarse.
+- Publicacion: se comprobo que .env esta versionado en ambos backends; excluir sus cambios y los certificados/claves de la publicacion. Conservar plantillas sin secretos e incluir scripts nuevos de pruebas. Esta revision no cambia codigo, datos, procesos ni envia correos o comprobantes.

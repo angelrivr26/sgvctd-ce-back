@@ -115,8 +115,14 @@ export const compraSchema = z
       issue(['total'], 'El total no coincide con la suma del detalle.');
   });
 
-// Contrato HTTP: emisor opcional para mensajes nuevos. El contrato interno sigue completo.
-export const compraEntradaSchema = compraSchema.safeExtend({ emisor: emisorSchema.optional() });
+// Contrato HTTP: el receptor completa emisor y afectacion. El contrato fiscal interno sigue completo.
+const detalleEntradaSchema = compraSchema.shape.detalle.element.extend({
+  afectacion: compraSchema.shape.detalle.element.shape.afectacion.optional(),
+});
+export const compraEntradaSchema = compraSchema.safeExtend({
+  emisor: emisorSchema.optional(),
+  detalle: z.array(detalleEntradaSchema).min(1).max(200),
+});
 
 export const listSchema = z
   .object({
